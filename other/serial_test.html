@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web Serial 设备控制台</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 2rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 500px;
+        }
+        .status {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .connected { background-color: #e8f5e9; color: #2e7d32; }
+        .disconnected { background-color: #ffebee; color: #c62828; }
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        button {
+            padding: 10px;
+            cursor: pointer;
+            border: none;
+            border-radius: 4px;
+            background-color: #2196f3;
+            color: white;
+            transition: background 0.3s;
+        }
+        button:disabled { background-color: #bdbdbd; }
+        button:hover:not(:disabled) { background-color: #1976d2; }
+        input { padding: 8px; border: 1px solid #ddd; border-radius: 4px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Web Serial 控制台</h2>
+
+    <div id="statusLabel" class="status disconnected">当前状态：未连接</div>
+
+    <div class="controls">
+        <button id="connectBtn">连接串口设备</button>
+        <button id="disconnectBtn" disabled>断开连接</button>
+
+        <hr>
+
+        <label for="commandInput">发送指令 (例如: LED_ON):</label>
+        <input type="text" id="commandInput" placeholder="输入指令..." disabled>
+        <button id="sendBtn" disabled>发送指令</button>
+    </div>
+</div>
+
+<script>
+    let port;
+    let writer;
+
+    const connectBtn = document.getElementById('connectBtn');
+    const disconnectBtn = document.getElementById('disconnectBtn');
+    const sendBtn = document.getElementById('sendBtn');
+    const commandInput = document.getElementById('commandInput');
+    const statusLabel = document.getElementById('statusLabel');
+
+    connectBtn.addEventListener('click', async () => {
+        if (!("serial" in navigator)) {
+            alert("当前浏览器不支持 Web Serial API，请使用 Chrome 或 Edge。");
+            return;
+        }
+
+        try {
+            port = await navigator.serial.requestPort();
+            await port.open({ baudRate: 9600 });
+
+            updateUI(true);
+            listenForData();
+        } catch (error) {
+            console.error("连接出错:", error);
+            alert("无法连接到设备");
+        }
+    });
+
+    disconnectBtn.addEventListener('click', async () => {
+        if (writer) {
+            await writer.close();
+            writer = null;
+        }
+        if (port) {
+            await port.close();
+            port = null;
+        }
+        updateUI(false);
+    });
+
+    sendBtn.addEventListener('click', async () => {
+        const command = commandInput.value;
+        if (!command) return;
+
+        try {
+            const encoder = new TextEncoder();
+            writer = port.writable.getWriter();
+            // 发送数据并添加换行符，便于固件解析
+            await writer.write(encoder.encode(command + "\n"));
+            writer.releaseLock();
+            commandInput.value = "";
+        } catch (error) {
+            console.error("发送失败:", error);
+            alert("发送指令失败");
+        }
+    });
+
+    async function listenForData() {
+        while (port.readable) {
+            const reader = port.readable.getReader();
+            try {
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    const decoder = new TextDecoder();
+                    console.log("收到设备反馈:", decoder.decode(value));
+                }
+            } catch (error) {
+                console.error("读取错误:", error);
+            } finally {
+                reader.releaseLock();
+            }
+        }
+    }
+
+    function updateUI(isConnected) {
+        connectBtn.disabled = isConnected;
+        disconnectBtn.disabled = !isConnected;
+        sendBtn.disabled = !isConnected;
+        commandInput.disabled = !isConnected;
+
+        if (isConnected) {
+            statusLabel.textContent = "当前状态：已连接";
+            statusLabel.className = "status connected";
+        } else {
+            statusLabel.textContent = "当前状态：未连接";
+            statusLabel.className = "status disconnected";
+        }
+    }
+</script>
+
+</body>
+</html>

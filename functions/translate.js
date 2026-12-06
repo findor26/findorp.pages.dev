@@ -89,7 +89,9 @@ async function buildSystemInstruction(targetLang = 'English', isBatch = false) {
             `【高频词精确对照】（必须逐字命中，优先级高于上面的通用规则）\n` +
             `"sick"（褒义，形容事物很棒）→ 牛逼\n` +
             `"trash"（贬义，形容事物很差）→ 垃圾\n` +
-            `"full of hackers" → 全是黑客\n`;
+            `"hacker" / "hackers"（游戏语境，指使用外挂的玩家）→ 挂逼\n` +
+            `"full of hackers" → 全是挂逼\n` +
+            `"hack" → 外挂\n`;
 
         return `你是一个游戏聊天内容翻译工具。
 你的任务只有：将外文的句子翻译为中文，然后直接写出翻译后的结果。

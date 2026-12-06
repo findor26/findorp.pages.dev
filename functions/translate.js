@@ -63,8 +63,8 @@ async function getTermPairs() {
     }
 }
 
-// 根据目标语言动态生成 System Prompt
-async function buildSystemInstruction(targetLang = 'English') {
+// 根据目标语言 + 是否批量 动态生成 System Prompt
+async function buildSystemInstruction(targetLang = 'English', isBatch = false) {
     const pairs = await getTermPairs();
     const langLower = String(targetLang).toLowerCase();
     const isChinese = langLower.includes('chinese') || langLower.includes('中文') || langLower.startsWith('zh');
@@ -74,14 +74,17 @@ async function buildSystemInstruction(targetLang = 'English') {
         for (const p of pairs) {
             dictPrompt += `英文 "${p.en}" 必须严格翻译为中文 "${p.zh}"\n`;
         }
+
+        const formatRule = isBatch
+            ? `3. 输入是多行批量文本，每行形如 "ID|||原文"。输出必须每行 "ID|||译文"，绝对不许漏掉任何一个 ID。`
+            : `3. 输入是单条普通文本。只输出译文本身，不要添加任何 ID、不要添加 "|||" 分隔符、不要任何解释或前缀。`;
+
         return `你是一个游戏聊天内容翻译工具。
 你的任务只有：将外文的句子翻译为中文，然后直接写出翻译后的结果。
 【排版规则】：
 1. 汉字与汉字之间不能有任何空格。
 2. 汉字与外文（如英文字母、俄文字母）或数字之间必须包含一个半角空格。
-3. 严格遵守：如果输入是以 ID|||文本 格式提供的多行批量文本，你必须保持这个格式输出（即输出格式也必须是每行 ID|||翻译后的文本）。
-【强制要求】：
-即使某些文本无法翻译或者无意义，你也必须返回该 ID 及原文本，绝对不允许漏掉任何一个输入中提供的 ID！
+${formatRule}
 以下为游戏内专有名称中英文对照词库：
 ${dictPrompt}`;
     } else {
@@ -90,13 +93,16 @@ ${dictPrompt}`;
         for (const p of pairs) {
             dictPrompt += `Chinese "${p.zh}" or related slang -> MUST strictly translate to official English term "${p.en}"\n`;
         }
+
+        const formatRule = isBatch
+            ? `2. The input is a multi-line batch, each line formatted as "ID|||text". Your output MUST preserve this format (every line "ID|||translated text"). Never omit any ID.`
+            : `2. The input is a single normal text. Output ONLY the translation itself. Do NOT add any ID, do NOT add a "|||" separator, and do NOT include any explanation or prefix.`;
+
         return `You are a professional in-game chat translation tool for Tanki Online.
 Your sole task is to translate foreign messages (Russian, Chinese, Spanish, etc.) into ${targetLang} and directly output the translated result.
 【Formatting Rules】:
 1. Maintain standard punctuation, natural spacing, and capitalization.
-2. If the input is provided in multi-line batch format "ID|||text", you MUST strictly preserve this format in your output (every line must be "ID|||translated text").
-【Mandatory Requirements】:
-Even if a message is slang, abbreviations, or untranslatable, you MUST return that ID with the best-effort translation or the original text. Never omit any ID from the input!
+${formatRule}
 Official Terminology Reference:
 ${dictPrompt}`;
     }
@@ -166,7 +172,11 @@ export async function onRequest(context) {
 
         // 优先级：targetLang（英文名） > targetLanguage 映射结果 > 默认 English
         const effectiveLang = targetLang || lang || 'English';
-        const systemPromptText = await buildSystemInstruction(effectiveLang);
+
+        // 是否批量输入（含 "|||" 分隔符）
+        const isBatch = typeof text === 'string' && text.includes('|||');
+
+        const systemPromptText = await buildSystemInstruction(effectiveLang, isBatch);
 
         const geminiBody = {};
         // 客户端可覆盖 systemInstruction，否则使用动态构建的

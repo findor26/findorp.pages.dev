@@ -88,7 +88,6 @@ ${formatRule}
 以下为游戏内专有名称中英文对照词库：
 ${dictPrompt}`;
     } else {
-        // 目标语言为英文或其他语言（使用英文专有名称词库与英文指令）
         let dictPrompt = "【Official Game Terminology Reference】\n";
         for (const p of pairs) {
             dictPrompt += `Chinese "${p.zh}" or related slang -> MUST strictly translate to official English term "${p.en}"\n`;
@@ -135,8 +134,8 @@ export async function onRequest(context) {
     try {
         const body = await request.json();
 
-        // 客户端可传 model / text / targetLang / targetLanguage / systemInstruction
-        const { model, text, targetLang, targetLanguage, systemInstruction } = body;
+        // 客户端可传 model / text / targetLang / targetLanguage / systemInstruction / stream
+        const { model, text, targetLang, targetLanguage, systemInstruction, stream } = body;
 
         if (!model || !ALLOWED_MODELS.includes(model)) {
             return jsonResponse({
@@ -198,7 +197,37 @@ export async function onRequest(context) {
             }];
         }
 
-        const geminiUrl = `${GEMINI_BASE}/${model}:streamGenerateContent?alt=sse&key=${apiKey}`;
+        // ========== 判断是否流式 ==========
+        // 默认 true（保持原行为），显式传 stream: false 才走纯文本
+        const wantStream = stream !== false;
+
+        if (wantStream) {
+            // ---------- 流式：透传 SSE ----------
+            const geminiUrl = `${GEMINI_BASE}/${model}:streamGenerateContent?alt=sse&key=${apiKey}`;
+
+            const geminiResponse = await fetch(geminiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(geminiBody)
+            });
+
+            if (!geminiResponse.ok) {
+                const errorData = await geminiResponse.json().catch(() => ({}));
+                return jsonResponse({ error: errorData.error?.message || 'API Error' }, geminiResponse.status);
+            }
+
+            return new Response(geminiResponse.body, {
+                status: 200,
+                headers: {
+                    'Content-Type': 'text/event-stream; charset=utf-8',
+                    'Cache-Control': 'no-cache, no-transform',
+                    'Access-Control-Allow-Origin': '*'
+                }
+            });
+        }
+
+        // ---------- 非流式：调用 generateContent，聚合成纯文本 ----------
+        const geminiUrl = `${GEMINI_BASE}/${model}:generateContent?key=${apiKey}`;
 
         const geminiResponse = await fetch(geminiUrl, {
             method: 'POST',
@@ -211,11 +240,31 @@ export async function onRequest(context) {
             return jsonResponse({ error: errorData.error?.message || 'API Error' }, geminiResponse.status);
         }
 
-        return new Response(geminiResponse.body, {
+        const data = await geminiResponse.json();
+
+        // 拼接所有 candidate 的 text part
+        let translated = '';
+        const candidates = data.candidates ?? [];
+        for (const cand of candidates) {
+            for (const part of cand.content?.parts ?? []) {
+                if (part.text) translated += part.text;
+            }
+        }
+
+        // 默认返回纯文本；若客户端要 JSON 可传 format: 'json'
+        if (body.format === 'json') {
+            return jsonResponse({
+                text: translated,
+                usageMetadata: data.usageMetadata,
+                finishReason: candidates[0]?.finishReason
+            });
+        }
+
+        return new Response(translated, {
             status: 200,
             headers: {
-                'Content-Type': 'text/event-stream; charset=utf-8',
-                'Cache-Control': 'no-cache, no-transform',
+                'Content-Type': 'text/plain; charset=utf-8',
+                'Cache-Control': 'no-store',
                 'Access-Control-Allow-Origin': '*'
             }
         });

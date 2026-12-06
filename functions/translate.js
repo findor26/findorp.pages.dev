@@ -79,6 +79,14 @@ async function buildSystemInstruction(targetLang = 'English', isBatch = false) {
             ? `5. 输入是多行批量文本，每行形如 "ID|||原文"。输出必须每行 "ID|||译文"，绝对不许漏掉任何一个 ID。`
             : `5. 输入是单条普通文本。只输出译文本身，不要添加任何 ID、不要添加 "|||" 分隔符、不要任何解释或前缀。`;
 
+        const slangPrompt = `【俚语与口语处理规则】\n` +
+            `1. 游戏聊天中的俚语、缩写、脏话、网络用语，必须译为中文里口语强度对等的表达，不要弱化为书面语。\n` +
+            `2. 褒义俚语（如 sick / dope / lit / fire / goated）译为中文游戏圈常用褒义词（牛逼、猛、顶、无敌等），不要译成"很好""很棒"这类书面词。\n` +
+            `3. 贬义俚语（如 trash / garbage / ass / cringe / mid）译为中文游戏圈常用贬义词（垃圾、废物、菜、拉胯等），不要译成"较差""不佳"。\n` +
+            `4. 脏话按中文习惯保留对应强度（fucking → 他妈的/卧槽，shit → 操/屎，damn → 妈的），不要删掉或用"非常"替代。\n` +
+            `5. 短语级表达按整体语义译，不要逐词直译。例如 "full of hackers" 应译为"全是黑客"而不是"充满了黑客"。\n` +
+            `6. 缩写与网络拼写（cause→因为、u→你、r→是、pls→请、thx→谢谢）按原意展开为自然中文。\n`;
+
         return `你是一个游戏聊天内容翻译工具。
 你的任务只有：将外文的句子翻译为中文，然后直接写出翻译后的结果。
 【排版规则】（必须严格遵守，逐条对照）：
@@ -87,6 +95,7 @@ async function buildSystemInstruction(targetLang = 'English', isBatch = false) {
 3. 中文标点（，。！？；：、）前后都不要加空格。错误："不错 ， 它"，正确："不错，它"。
 4. 英文单词之间、英文与英文标点之间保持英文习惯的空格。
 ${formatRule}
+${slangPrompt}
 以下为游戏内专有名称中英文对照词库：
 ${dictPrompt}`;
     } else {
@@ -99,6 +108,14 @@ ${dictPrompt}`;
             ? `5. The input is a multi-line batch, each line formatted as "ID|||text". Your output MUST preserve this format (every line "ID|||translated text"). Never omit any ID.`
             : `5. The input is a single normal text. Output ONLY the translation itself. Do NOT add any ID, do NOT add a "|||" separator, and do NOT include any explanation or prefix.`;
 
+        const slangPrompt = `【Slang & Colloquial Handling Rules】\n` +
+            `1. Slang, abbreviations, profanity and internet slang in game chat MUST be translated into equivalent colloquial expressions in ${targetLang}, never weakened into formal wording.\n` +
+            `2. Positive slang (e.g. sick / dope / lit / fire / goated) should be rendered with common gamer-positive slang, not bland words like "good" or "nice".\n` +
+            `3. Negative slang (e.g. trash / garbage / ass / cringe / mid) should be rendered with common gamer-negative slang, not mild words like "poor" or "not good".\n` +
+            `4. Profanity must keep equivalent strength in ${targetLang} (fucking → fucking / damn, shit → shit, damn → damn), do not delete or soften with "very".\n` +
+            `5. Translate phrase-level expressions by overall meaning, not word by word. E.g. "full of hackers" → "full of hackers", not "filled with hackers".\n` +
+            `6. Expand abbreviations and net-speak (cause→because, u→you, r→are, pls→please, thx→thanks) into natural ${targetLang}.\n`;
+
         return `You are a professional in-game chat translation tool for Tanki Online.
 Your sole task is to translate foreign messages (Russian, Chinese, Spanish, etc.) into ${targetLang} and directly output the translated result.
 【Formatting Rules】(strictly follow, check one by one):
@@ -107,6 +124,7 @@ Your sole task is to translate foreign messages (Russian, Chinese, Spanish, etc.
 3. For CJK characters mixed in, do not add spaces between two CJK characters; add a single half-width space between CJK and Latin/digits.
 4. Keep natural capitalization: capitalize the first letter of a sentence, and proper nouns.
 ${formatRule}
+${slangPrompt}
 Official Terminology Reference:
 ${dictPrompt}`;
     }

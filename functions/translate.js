@@ -76,14 +76,16 @@ async function buildSystemInstruction(targetLang = 'English', isBatch = false) {
         }
 
         const formatRule = isBatch
-            ? `3. 输入是多行批量文本，每行形如 "ID|||原文"。输出必须每行 "ID|||译文"，绝对不许漏掉任何一个 ID。`
-            : `3. 输入是单条普通文本。只输出译文本身，不要添加任何 ID、不要添加 "|||" 分隔符、不要任何解释或前缀。`;
+            ? `5. 输入是多行批量文本，每行形如 "ID|||原文"。输出必须每行 "ID|||译文"，绝对不许漏掉任何一个 ID。`
+            : `5. 输入是单条普通文本。只输出译文本身，不要添加任何 ID、不要添加 "|||" 分隔符、不要任何解释或前缀。`;
 
         return `你是一个游戏聊天内容翻译工具。
 你的任务只有：将外文的句子翻译为中文，然后直接写出翻译后的结果。
-【排版规则】：
-1. 汉字与汉字之间不能有任何空格。
-2. 汉字与外文（如英文字母、俄文字母）或数字之间必须包含一个半角空格。
+【排版规则】（必须严格遵守，逐条对照）：
+1. 连续汉字之间禁止出现任何空格。错误："新 的 战 斗"，正确："新的战斗"。
+2. 仅在「汉字」与「英文字母/俄文字母/数字」相邻处插入一个半角空格。例如："使用 Smoky 炮塔"、"伤害 120 点"。
+3. 中文标点（，。！？；：、）前后都不要加空格。错误："不错 ， 它"，正确："不错，它"。
+4. 英文单词之间、英文与英文标点之间保持英文习惯的空格。
 ${formatRule}
 以下为游戏内专有名称中英文对照词库：
 ${dictPrompt}`;
@@ -94,17 +96,41 @@ ${dictPrompt}`;
         }
 
         const formatRule = isBatch
-            ? `2. The input is a multi-line batch, each line formatted as "ID|||text". Your output MUST preserve this format (every line "ID|||translated text"). Never omit any ID.`
-            : `2. The input is a single normal text. Output ONLY the translation itself. Do NOT add any ID, do NOT add a "|||" separator, and do NOT include any explanation or prefix.`;
+            ? `5. The input is a multi-line batch, each line formatted as "ID|||text". Your output MUST preserve this format (every line "ID|||translated text"). Never omit any ID.`
+            : `5. The input is a single normal text. Output ONLY the translation itself. Do NOT add any ID, do NOT add a "|||" separator, and do NOT include any explanation or prefix.`;
 
         return `You are a professional in-game chat translation tool for Tanki Online.
 Your sole task is to translate foreign messages (Russian, Chinese, Spanish, etc.) into ${targetLang} and directly output the translated result.
-【Formatting Rules】:
-1. Maintain standard punctuation, natural spacing, and capitalization.
+【Formatting Rules】(strictly follow, check one by one):
+1. Use standard English spacing: exactly one space between words, one space after commas/periods.
+2. Do NOT insert extra spaces inside English words or between a word and its trailing punctuation.
+3. For CJK characters mixed in, do not add spaces between two CJK characters; add a single half-width space between CJK and Latin/digits.
+4. Keep natural capitalization: capitalize the first letter of a sentence, and proper nouns.
 ${formatRule}
 Official Terminology Reference:
 ${dictPrompt}`;
     }
+}
+
+// ================= 中文排版规整（非流式兜底） =================
+function normalizeZhSpacing(s) {
+    if (!s) return s;
+
+    // 1. 汉字之间的多余空格全删
+    s = s.replace(/([\u4e00-\u9fa5])\s+(?=[\u4e00-\u9fa5])/g, '$1');
+
+    // 2. 中文标点前后空格删掉（含全角标点）
+    s = s.replace(/\s*([，。！？；：、（）【】「」《》〈〉…—～·])\s*/g, '$1');
+
+    // 3. 汉字与英文/数字之间确保恰好一个半角空格
+    s = s.replace(/([\u4e00-\u9fa5])([A-Za-z0-9])/g, '$1 $2');
+    s = s.replace(/([A-Za-z0-9])([\u4e00-\u9fa5])/g, '$1 $2');
+
+    // 4. 多个空格压成一个
+    s = s.replace(/[ \t]{2,}/g, ' ');
+
+    // 5. 去掉行首行尾多余空格
+    return s.trim();
 }
 
 export async function onRequest(context) {
@@ -134,7 +160,7 @@ export async function onRequest(context) {
     try {
         const body = await request.json();
 
-        // 客户端可传 model / text / targetLang / targetLanguage / systemInstruction / stream
+        // 客户端可传 model / text / targetLang / targetLanguage / systemInstruction / stream / format
         const { model, text, targetLang, targetLanguage, systemInstruction, stream } = body;
 
         if (!model || !ALLOWED_MODELS.includes(model)) {
@@ -249,6 +275,14 @@ export async function onRequest(context) {
             for (const part of cand.content?.parts ?? []) {
                 if (part.text) translated += part.text;
             }
+        }
+
+        // 中文目标 + 非批量时，做排版规整兜底
+        const isZhTarget = String(effectiveLang).toLowerCase().includes('chinese')
+            || String(effectiveLang).toLowerCase().includes('中文')
+            || String(effectiveLang).toLowerCase().startsWith('zh');
+        if (isZhTarget && !isBatch) {
+            translated = normalizeZhSpacing(translated);
         }
 
         // 默认返回纯文本；若客户端要 JSON 可传 format: 'json'

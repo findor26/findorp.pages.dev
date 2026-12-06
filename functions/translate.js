@@ -84,7 +84,7 @@ async function buildSystemInstruction(targetLang = 'English', isBatch = false) {
             `2. 褒义俚语（如 sick / dope / lit / fire / goated）译为中文游戏圈常用褒义词（牛逼、无敌等），不要译成"很好""很棒"这类书面词。\n` +
             `3. 贬义俚语（如 trash / garbage / ass / cringe / mid）译为中文游戏圈常用贬义词（垃圾、废物等），不要译成"较差""不佳"。\n` +
             `4. 脏话按中文习惯保留对应强度（fucking → 他妈的，shit → 操，damn → 妈的），不要删掉或用"非常"替代。\n` +
-            `5. 短语级表达按整体语义译，不要逐词直译。例如 "full of hackers" 应译为"全是黑客"而不是"充满了黑客"。\n` +
+            `5. 短语级表达按整体语义译，不要逐词直译。例如 "full of hackers" 应译为"全是挂逼"而不是"充满了黑客"。\n` +
             `6. 缩写与网络拼写（cause→因为、u→你、r→是、pls→请、thx→谢谢）按原意展开为自然中文。\n` +
             `【高频词精确对照】（必须逐字命中，优先级高于上面的通用规则）\n` +
             `"sick"（褒义，形容事物很棒）→ 牛逼\n` +

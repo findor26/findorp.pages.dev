@@ -44,12 +44,16 @@ class OptimizedWatcher {
         const id = setTimeout(() => controller.abort(), this.config.timeout);
         
         try {
-            const url = `https://3dtank.com/s/status.js?t=${Date.now()}`;
-            
-            const response = await fetch(url, {
-                signal: controller.signal,
-                cache: 'no-store'
-            });
+            /* 3dtank 返回的 CORS 头是 "*, *"，浏览器会直接拒绝；改走 /cors/<url> 白名单代理 */
+            const target = `https://3dtank.com/s/status.js?t=${Date.now()}`;
+            const options = { signal: controller.signal, cache: 'no-store' };
+
+            let response = await fetch(`/cors/${encodeURIComponent(target)}`, options);
+
+            /* 个别环境会吃掉编码后的斜杠导致 404，退回查询参数写法 */
+            if (response.status === 404) {
+                response = await fetch(`/cors?url=${encodeURIComponent(target)}`, options);
+            }
     
             /* 处理 502 Bad Gateway 或其他官方维护导致的服务器错误 */
             if (!response.ok) {

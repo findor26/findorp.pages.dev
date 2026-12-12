@@ -92,7 +92,7 @@ async function buildSystemInstruction(targetLang = 'English', isBatch = false) {
             `"hacker" / "hackers"（游戏语境，指使用外挂的玩家）→ 挂逼\n` +
             `"full of hackers" → 全是挂逼\n` +
             `"hack" → 外挂\n` + 
-            `"no reload"（游戏外挂语境，指无限射击/无需冷却）→ 无冷却\n`；
+            `"no reload"（游戏外挂语境，指无限射击/无需冷却）→ 无冷却\n`;
 
         return `你是一个游戏聊天内容翻译工具。
 你的任务只有：将外文的句子翻译为中文，然后直接写出翻译后的结果。

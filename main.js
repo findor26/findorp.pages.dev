@@ -10,9 +10,10 @@ class OptimizedWatcher {
         };
         this.state = { online: 0, battle: 0, p4399: 0 };
         this.config = {
-            interval: 3000, 
-            errorInterval: 10000,
-            timeout: 2500 
+            interval: 10000,
+            errorInterval: 15000,
+            /* 3dtank 冷启动要 2~3s，加上 /cors 代理的转发，2.5s 会直接 abort，导致数字一直是 --- */
+            timeout: 9000
         };
         this.isRunning = true;
         this.start();

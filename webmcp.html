@@ -811,7 +811,8 @@
         }];
       }
 
-      async function postChat(contents) {
+      async function postChat(contents, options) {
+        const opts = options || {};
         const response = await fetch(CHAT_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -821,6 +822,8 @@
             contents: contents,
             tools: toolDeclarations(),
             systemInstruction: SYSTEM_INSTRUCTION,
+            /* 只有首轮才请服务端生成会话标题 */
+            withTitle: !!opts.withTitle,
             /* 只有 DeepSeek 支持思考强度；Gemini 固定关闭思考 */
             reasoningEffort: state.provider === 'deepseek' ? loadEffort() : 'none',
             apiKey: state.provider === 'deepseek' ? loadDeepSeekKey() : undefined
@@ -869,9 +872,13 @@
         }
 
         const conv = ensureConversation();
+        // 首轮判定：这个对话里还没有任何模型回复（工具调用轮也算）
+        const isFirstTurn = !conv.contents.some(function (content) {
+          return content && content.role === 'model';
+        });
         conv.contents.push({ role: 'user', parts: [{ text: text }] });
         if (state.provider === 'deepseek') {
-          // DeepSeek 模式标题由响应里的 title 决定；还没有就用「新对话」
+          // DeepSeek 模式标题只在首轮由响应里的 title 决定；还没有就用「新对话」
           if (!conv.title || conv.title === '新对话') conv.title = '新对话';
         } else if (!conv.title || conv.title === '新对话') {
           conv.title = text.length > 18 ? text.slice(0, 18) + '…' : text;
@@ -888,11 +895,24 @@
 
         const typing = addTyping();
 
+        /* 首轮：只在这场对话第一次请求时向服务端要标题，拿到就停 */
+        let titlePending = state.provider === 'deepseek' && isFirstTurn;
+
         try {
           for (let step = 0; step < MAX_STEPS; step++) {
-            const result = await postChat(conv.contents);
+            const result = await postChat(conv.contents, { withTitle: titlePending });
             const calls = Array.isArray(result.functionCalls) ? result.functionCalls : [];
             if (result.thinking) addThinking(result.thinking);
+
+            if (titlePending) {
+              const suggested = normalizeTitle(result.title);
+              if (suggested) {
+                titlePending = false;
+                conv.title = suggested;
+                barTitle.textContent = conv.title;
+                renderConversations();
+              }
+            }
 
             if (calls.length) {
               typing.remove();
@@ -920,7 +940,8 @@
             }
 
             typing.remove();
-            if (state.provider === 'deepseek') {
+            if (titlePending) {
+              titlePending = false;
               conv.title = normalizeTitle(result.title) || '新对话';
               barTitle.textContent = conv.title;
               renderConversations();

@@ -357,8 +357,8 @@ async function callDeepSeek(body, contents, declarations) {
      （deepseek-flash 默认开启思考模式；开启时每轮的 thinking 都必须原样回传） */
   payload.reasoning = { effort };
 
-  /* DeepSeek 扩展字段：请求体带 title: { enabled: true } 且成功生成时，响应里才会返回会话标题 */
-  payload.title = { enabled: true };
+  /* DeepSeek 扩展字段：首轮请求带 title: { enabled: true } 才会返回会话标题，后续轮不请求 */
+  if (body.withTitle === true) payload.title = { enabled: true };
 
   if (typeof body.systemInstruction === 'string' && body.systemInstruction.trim()) {
     payload.system = body.systemInstruction.trim().slice(0, 20000);

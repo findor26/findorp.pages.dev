@@ -64,6 +64,9 @@
         <span class="material-symbols-rounded" aria-hidden="true">menu</span>
       </button>
       <span class="assistant__bar-title md-title-medium" id="barTitle">WebMCP 助手</span>
+      <button class="md-icon-button md-state-layer" id="renameBtn" type="button" aria-label="重命名对话" title="重命名对话">
+        <span class="material-symbols-rounded" aria-hidden="true">edit</span>
+      </button>
       <span class="status-chip" id="mcpChip" title="WebMCP 状态">
         <span class="material-symbols-rounded" aria-hidden="true">bolt</span>
         <span id="mcpChipText">检测中…</span>
@@ -113,7 +116,10 @@
             aria-label="输入消息"></textarea>
           <span class="md-text-field__label">问点什么…（Enter 发送，Shift+Enter 换行）</span>
         </label>
-        <button class="md-button md-button--filled md-state-layer" id="sendBtn" type="button" disabled>发送</button>
+        <button class="md-button md-button--filled md-state-layer chat-input__send" id="sendBtn" type="button" disabled>
+          <span class="material-symbols-rounded" aria-hidden="true" id="sendIcon">send</span>
+          <span id="sendBtnText">发送</span>
+        </button>
       </div>
     </div>
   </main>
@@ -337,6 +343,8 @@
       const drawerScrim = $('drawerScrim');
 
       let busy = false;
+      /* 生成中的请求控制器：按钮在「发送 / 停止」之间切换时用它中断 */
+      let activeAbort = null;
       let state = loadState() || { conversations: [], activeId: null, provider: DEFAULT_PROVIDER, model: '' };
 
       const providerSelect = $('providerSelect');
@@ -527,6 +535,14 @@
             renderConversations();
             renderMessages();
             if (window.matchMedia('(max-width: 860px)').matches) closeDrawer();
+          });
+          item.addEventListener('dblclick', function (event) {
+            event.preventDefault();
+            state.activeId = conv.id;
+            persist();
+            renderConversations();
+            renderMessages();
+            startRename();
           });
 
           convList.appendChild(item);
@@ -800,6 +816,54 @@
         input.focus();
       }
 
+      /* 手动重命名当前对话：顶栏按钮或侧栏双击都能进入 */
+      function startRename() {
+        const conv = activeConversation();
+        if (!conv || document.getElementById('titleInput')) return;
+
+        const editor = document.createElement('input');
+        editor.id = 'titleInput';
+        editor.className = 'bar-title-input md-title-medium';
+        editor.type = 'text';
+        editor.maxLength = 60;
+        editor.value = conv.title && conv.title !== '新对话' ? conv.title : '';
+        editor.placeholder = '对话标题';
+        editor.setAttribute('aria-label', '对话标题');
+
+        barTitle.hidden = true;
+        barTitle.after(editor);
+        editor.focus();
+        editor.select();
+
+        let done = false;
+        const finish = function (commit) {
+          if (done) return;
+          done = true;
+          const value = editor.value.replace(/\s+/g, ' ').trim();
+          editor.remove();
+          barTitle.hidden = false;
+          if (!commit) return;
+          conv.title = value || '新对话';
+          // 手动改过标题后，不再让模型生成的标题覆盖
+          conv.titleLocked = true;
+          conv.updatedAt = Date.now();
+          barTitle.textContent = conv.title;
+          persist();
+          renderConversations();
+        };
+
+        editor.addEventListener('keydown', function (event) {
+          if (event.key === 'Enter' && !event.isComposing) {
+            event.preventDefault();
+            finish(true);
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            finish(false);
+          }
+        });
+        editor.addEventListener('blur', function () { finish(true); });
+      }
+
       /* =========================================================
          6. 调用模型（含工具循环）
          ========================================================= */
@@ -816,6 +880,7 @@
         const response = await fetch(CHAT_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: opts.signal || undefined,
           body: JSON.stringify({
             provider: state.provider,
             model: modelSelect.value,
@@ -887,6 +952,7 @@
 
         input.value = '';
         autoGrow();
+        activeAbort = new AbortController();
         setBusy(true);
         addBubble(text, 'user');
         persist();
@@ -895,12 +961,15 @@
 
         const typing = addTyping();
 
-        /* 首轮：只在这场对话第一次请求时向服务端要标题，拿到就停 */
-        let titlePending = state.provider === 'deepseek' && isFirstTurn;
+        /* 首轮：只在这场对话第一次请求时向服务端要标题，拿到就停；手动改过标题就不再请求 */
+        let titlePending = state.provider === 'deepseek' && isFirstTurn && !conv.titleLocked;
 
         try {
           for (let step = 0; step < MAX_STEPS; step++) {
-            const result = await postChat(conv.contents, { withTitle: titlePending });
+            const result = await postChat(conv.contents, {
+              withTitle: titlePending,
+              signal: activeAbort ? activeAbort.signal : undefined
+            });
             const calls = Array.isArray(result.functionCalls) ? result.functionCalls : [];
             if (result.thinking) addThinking(result.thinking);
 
@@ -958,9 +1027,14 @@
           }
         } catch (error) {
           typing.remove();
-          addBubble('❌ ' + (error && error.message ? error.message : '请求失败') +
-            '\n（本地 file:// 预览无法访问 /chat，需部署到 Cloudflare Pages 后使用）', 'error');
+          if (error && error.name === 'AbortError') {
+            addBubble('已停止生成。', 'note');
+          } else {
+            addBubble('❌ ' + (error && error.message ? error.message : '请求失败') +
+              '\n（本地 file:// 预览无法访问 /chat，需部署到 Cloudflare Pages 后使用）', 'error');
+          }
         } finally {
+          activeAbort = null;
           setBusy(false);
           persist();
         }
@@ -968,11 +1042,25 @@
 
       function setBusy(next) {
         busy = next;
-        sendBtn.disabled = next ? true : !input.value.trim();
+        // 生成中按钮变成「停止」且保持可点，空输入时只是禁用但仍清晰可见
+        sendBtn.disabled = next ? false : !input.value.trim();
+        sendBtn.classList.toggle('chat-input__send--stop', next);
+        sendBtn.setAttribute('aria-label', next ? '停止生成' : '发送');
+        sendBtn.title = next ? '停止生成' : '发送';
+        $('sendIcon').textContent = next ? 'stop' : 'send';
+        $('sendBtnText').textContent = next ? '停止' : '发送';
         input.disabled = next;
         chatBox.setAttribute('aria-busy', next ? 'true' : 'false');
         updateComposerHint();
         if (!next) input.focus();
+      }
+
+      function onSendClick() {
+        if (busy) {
+          if (activeAbort) activeAbort.abort();
+          return;
+        }
+        sendMessage();
       }
 
       function autoGrow() {
@@ -1097,6 +1185,7 @@
         newConversation();
         if (window.matchMedia('(max-width: 860px)').matches) closeDrawer();
       });
+      $('renameBtn').addEventListener('click', startRename);
 
       modelSelect.addEventListener('change', function () {
         state.model = modelSelect.value;
@@ -1120,7 +1209,7 @@
         updateComposerHint();
       });
 
-      sendBtn.addEventListener('click', sendMessage);
+      sendBtn.addEventListener('click', onSendClick);
       input.addEventListener('input', function () {
         autoGrow();
         if (!busy) sendBtn.disabled = !input.value.trim();

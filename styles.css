@@ -1209,6 +1209,20 @@ body.is-assistant {
   text-overflow: ellipsis;
 }
 
+/* 顶栏内联编辑对话标题 */
+.bar-title-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  padding: 0 4px;
+  border: none;
+  border-bottom: 1px solid var(--md-sys-color-primary);
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  font: inherit;
+  outline: none;
+}
+
 .status-chip {
   flex: 0 0 auto;
   display: inline-flex;
@@ -1294,6 +1308,42 @@ body.is-assistant {
 
 .assistant__composer .chat-input {
   padding: 0 max(16px, calc((100% - 860px) / 2)) 4px;
+}
+
+/* 发送按钮：始终清晰可见；生成中切换成「停止」 */
+.chat-input__send {
+  flex: 0 0 auto;
+  min-height: 48px;
+  padding: 0 20px;
+  gap: 6px;
+}
+
+.chat-input__send .material-symbols-rounded {
+  font-size: 20px;
+}
+
+.chat-input__send:disabled {
+  border: 1px solid var(--md-sys-color-outline-variant);
+  cursor: not-allowed;
+}
+
+.chat-input__send--stop {
+  background-color: var(--md-sys-color-error);
+  color: var(--md-sys-color-on-error);
+  border-color: transparent;
+}
+
+@media (max-width: 520px) {
+  .chat-input__send {
+    width: 48px;
+    min-width: 48px;
+    padding: 0;
+    border-radius: 16px;
+  }
+
+  .chat-input__send #sendBtnText {
+    display: none;
+  }
 }
 
 /* ---- 工具调用气泡 ---- */

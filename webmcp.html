@@ -1,0 +1,930 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WebMCP 助手 | Findor</title>
+  <meta name="description" content="基于 Gemini / DeepSeek 的站内助手：多轮上下文、本地保存对话，并通过 WebMCP（document.modelContext）向浏览器智能体暴露内置工具。" />
+  <meta name="theme-color" id="meta-theme-color" content="#006495" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0,0" rel="stylesheet" />
+
+  <link rel="stylesheet" href="styles.css" />
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('theme');
+        var dark = saved ? saved === 'dark'
+          : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (dark) document.documentElement.setAttribute('data-theme', 'dark');
+      } catch (e) { /* 隐私模式下忽略 */ }
+    })();
+  </script>
+</head>
+<body class="is-assistant">
+
+  <div class="drawer-scrim" id="drawerScrim" hidden></div>
+
+  <!-- 对话列表 + 内置工具 -->
+  <aside class="assistant__drawer" id="drawer" aria-label="对话列表">
+    <div class="assistant__drawer-head">
+      <span class="drawer-title md-title-medium">
+        <span class="material-symbols-rounded" aria-hidden="true">forum</span>
+        对话
+      </span>
+      <button class="md-icon-button md-state-layer" id="newChatBtn" type="button" aria-label="新建对话" title="新建对话">
+        <span class="material-symbols-rounded" aria-hidden="true">add_comment</span>
+      </button>
+    </div>
+
+    <div class="conv-list" id="convList" role="list"></div>
+
+    <div class="tool-panel">
+      <div class="tool-panel__head">
+        <span class="md-title-small">内置工具</span>
+        <span class="tool-panel__count md-label-medium" id="toolCount">0 个</span>
+      </div>
+      <div class="tool-list" id="toolList"></div>
+      <p class="tool-panel__note md-body-small" id="toolNote">
+        浏览器启用 WebMCP 后，这些工具会通过 document.modelContext 注册给页面中的智能体。
+      </p>
+    </div>
+  </aside>
+
+  <main class="assistant__main">
+    <header class="assistant__bar">
+      <a class="md-icon-button md-state-layer" href="index.html" aria-label="返回首页" title="返回首页">
+        <span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>
+      </a>
+      <button class="md-icon-button md-state-layer only-mobile" id="drawerToggle" type="button" aria-label="打开对话列表">
+        <span class="material-symbols-rounded" aria-hidden="true">menu</span>
+      </button>
+      <span class="assistant__bar-title md-title-medium" id="barTitle">WebMCP 助手</span>
+      <span class="status-chip" id="mcpChip" title="WebMCP 状态">
+        <span class="material-symbols-rounded" aria-hidden="true">bolt</span>
+        <span id="mcpChipText">检测中…</span>
+      </span>
+      <button class="md-icon-button md-state-layer" id="theme-toggle" type="button" aria-label="切换深色模式">
+        <span class="material-symbols-rounded" id="theme-toggle-icon" aria-hidden="true">dark_mode</span>
+      </button>
+    </header>
+
+    <div class="chat-scroll" id="chatBox" role="log" aria-live="polite"></div>
+
+    <div class="assistant__composer">
+      <div class="composer__meta">
+        <div class="control-group">
+          <span class="control-group__label md-label-medium">接口</span>
+          <span class="field-select">
+            <select class="md-select" id="providerSelect" aria-label="选择模型提供方"></select>
+            <span class="material-symbols-rounded field-select__icon" aria-hidden="true">arrow_drop_down</span>
+          </span>
+        </div>
+        <div class="control-group">
+          <span class="control-group__label md-label-medium">模型</span>
+          <span class="field-select">
+            <select class="md-select" id="modelSelect" aria-label="选择模型"></select>
+            <span class="material-symbols-rounded field-select__icon" aria-hidden="true">arrow_drop_down</span>
+          </span>
+        </div>
+        <span class="composer__hint md-body-small" id="composerHint">会话自动保存在本地浏览器</span>
+      </div>
+      <div class="composer__meta composer__meta--key" id="deepseekKeyRow" hidden>
+        <label class="md-text-field md-text-field--dense" style="flex: 1 1 240px; min-width: 0;">
+          <input class="md-text-field__input" id="deepseekKey" type="password" placeholder=" " spellcheck="false"
+            autocomplete="off" aria-label="DeepSeek API Key" />
+          <span class="md-text-field__label">DeepSeek API Key（只保存在本机）</span>
+        </label>
+      </div>
+      <div class="chat-input">
+        <label class="md-text-field">
+          <textarea class="md-text-field__input" id="userInput" rows="1" placeholder=" " spellcheck="false"
+            aria-label="输入消息"></textarea>
+          <span class="md-text-field__label">问点什么…（Enter 发送，Shift+Enter 换行）</span>
+        </label>
+        <button class="md-button md-button--filled md-state-layer" id="sendBtn" type="button" disabled>发送</button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =========================================================
+         1. WebMCP 能力检测
+         ========================================================= */
+      let isSupportedWebMCP = false;
+      if (document.modelContext) {
+          isSupportedWebMCP = true;
+      }
+
+      /* ---------- 与 functions/chat.js、functions/translate.js 对齐 ---------- */
+      const CHAT_URL = '/chat';
+      const TRANSLATE_URL = '/translate';
+      // Gemini 走服务端密钥；DeepSeek 走用户自带 Key（Anthropic Messages 格式，由 /chat 转发）
+      const PROVIDERS = [
+        {
+          id: 'gemini',
+          label: 'Gemini（服务端密钥）',
+          models: ['gemini-flash-latest', 'gemini-flash-lite-latest'],
+          defaultModel: 'gemini-flash-lite-latest'
+        },
+        {
+          id: 'deepseek',
+          label: 'DeepSeek（自带 Key）',
+          models: ['deepseek-flash'],
+          defaultModel: 'deepseek-flash'
+        }
+      ];
+      const MODEL_LABELS = {
+        'gemini-flash-latest': 'Gemini Flash',
+        'gemini-flash-lite-latest': 'Gemini Flash Lite',
+        'deepseek-flash': 'DeepSeek Flash'
+      };
+      const DEFAULT_PROVIDER = 'gemini';
+      const DEEPSEEK_KEY_STORAGE = 'webmcp_deepseek_key';
+      const LANGUAGES = { ZH: '中文', EN: '英文', RU: '俄语', JA: '日语', DE: '德语', FR: '法语' };
+      const STORAGE_KEY = 'webmcp_assistant_v1';
+      const NOTES_KEY = 'webmcp_assistant_notes';
+      const MAX_STEPS = 6;
+
+      const SYSTEM_INSTRUCTION = [
+        '你是 Findor 个人网站（findorp.pages.dev，主题是 3D坦克 Tanki Online）内置的助手。',
+        '回答使用简体中文，简洁、具体；不确定就直说。',
+        '你可以调用站内工具：translate_text（翻译，支持 ZH/EN/RU/JA/DE/FR）、find_site_link（搜索站点链接）、',
+        'get_site_time（当前时间）、remember_note（保存一条笔记）、list_conversations（读取本地保存的对话列表）。',
+        '涉及 3D坦克 术语时优先使用玩家常用译法（如 trash=垃圾、hackers=挂逼、no reload=无冷却）。',
+        '需要多步时连续调用工具，拿到结果后再作答。'
+      ].join('\n');
+
+      const SITE_LINKS = [
+        { title: '官方网站', url: 'https://tankionline.com', desc: '3D坦克国际服官网' },
+        { title: '国服官网', url: 'https://3dtank.com', desc: '3D坦克国服官网' },
+        { title: '文件中心', url: '/files.html', desc: '客户端与资源文件下载' },
+        { title: '测试服动态', url: '/test.html', desc: '测试服更新动态' },
+        { title: '地图编辑器', url: '/map-editor-demo.html', desc: '坦克地图编辑器示例' },
+        { title: '留言区', url: '/comments.html', desc: '站内留言与评论' },
+        { title: '游戏维基', url: 'https://en.tankiwiki.com', desc: '英文 Tanki 维基' },
+        { title: '翻译助手', url: '/translator.html', desc: '更新日志 / 聊天翻译' },
+        { title: 'WebMCP 助手', url: '/webmcp.html', desc: '当前页面' }
+      ];
+
+      /* =========================================================
+         2. 内置工具（同一份定义 → 站内调用 + WebMCP 注册）
+         ========================================================= */
+      const TOOLS = [
+        {
+          name: 'get_site_time',
+          description: '获取当前的日期与时间（本地时区/UTC/ISO），用于回答“现在几点”“今天几号”等问题。',
+          inputSchema: { type: 'object', properties: {} },
+          async execute() {
+            const now = new Date();
+            return {
+              iso: now.toISOString(),
+              local: now.toLocaleString('zh-CN', { hour12: false }),
+              utc: now.toUTCString(),
+              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+            };
+          }
+        },
+        {
+          name: 'translate_text',
+          description: '把一段文本翻译成目标语言。适合 3D坦克更新日志、玩家聊天（含俚语）。',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              text: { type: 'string', description: '要翻译的原文' },
+              targetLanguage: {
+                type: 'string',
+                enum: Object.keys(LANGUAGES),
+                description: '目标语言代码：ZH 中文、EN 英文、RU 俄语、JA 日语、DE 德语、FR 法语，默认 ZH'
+              }
+            },
+            required: ['text']
+          },
+          async execute(args) {
+            const text = String(args.text || '').trim();
+            if (!text) return { error: 'text 不能为空' };
+            const targetLanguage = LANGUAGES[args.targetLanguage] ? args.targetLanguage : 'ZH';
+            const response = await fetch(TRANSLATE_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                model: 'gemini-flash-lite-latest',
+                text: text,
+                targetLanguage: targetLanguage,
+                stream: false,
+                format: 'json'
+              })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+              return { error: 'HTTP ' + response.status + (data.error ? ' · ' + data.error : '') };
+            }
+            return { targetLanguage: targetLanguage, text: data.text || '' };
+          }
+        },
+        {
+          name: 'find_site_link',
+          description: '在站点快捷导航中按关键词搜索页面链接（如“文件”“地图编辑器”“维基”）。',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              query: { type: 'string', description: '关键词，例如 文件 / 维基 / 翻译' }
+            },
+            required: ['query']
+          },
+          async execute(args) {
+            const query = String(args.query || '').trim().toLowerCase();
+            if (!query) return { count: 0, matches: [], note: 'query 为空' };
+            const matches = SITE_LINKS.filter((link) =>
+              link.title.toLowerCase().includes(query) ||
+              link.desc.toLowerCase().includes(query) ||
+              link.url.toLowerCase().includes(query)
+            );
+            return { count: matches.length, matches: matches.length ? matches : SITE_LINKS.slice(0, 3) };
+          }
+        },
+        {
+          name: 'remember_note',
+          description: '把一条笔记/待办保存到本地（localStorage），最多 50 条，返回累计数量。',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              text: { type: 'string', description: '要保存的笔记内容' },
+              tag: { type: 'string', description: '可选标签，例如 更新 / 待办' }
+            },
+            required: ['text']
+          },
+          async execute(args) {
+            const text = String(args.text || '').trim();
+            if (!text) return { error: 'text 不能为空' };
+            let notes = [];
+            try { notes = JSON.parse(localStorage.getItem(NOTES_KEY) || '[]'); } catch (e) { notes = []; }
+            if (!Array.isArray(notes)) notes = [];
+            notes.push({ text: text.slice(0, 500), tag: args.tag ? String(args.tag).slice(0, 32) : '', at: new Date().toISOString() });
+            notes = notes.slice(-50);
+            try { localStorage.setItem(NOTES_KEY, JSON.stringify(notes)); } catch (e) { return { error: '本地存储不可用' }; }
+            return { saved: true, total: notes.length };
+          }
+        },
+        {
+          name: 'list_conversations',
+          description: '读取本机保存的对话列表（标题、更新时间、消息条数），用于回答“我有哪些对话”。',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              limit: { type: 'number', description: '最多返回几条，默认 10' }
+            }
+          },
+          async execute(args) {
+            const limit = Math.min(Math.max(Number(args.limit) || 10, 1), 50);
+            const list = state.conversations
+              .slice()
+              .sort((a, b) => b.updatedAt - a.updatedAt)
+              .slice(0, limit)
+              .map((conv) => ({
+                title: conv.title,
+                updatedAt: new Date(conv.updatedAt).toISOString(),
+                messages: conv.contents.filter((item) => item.role === 'user').length
+              }));
+            return { count: list.length, conversations: list };
+          }
+        }
+      ];
+
+      const TOOL_MAP = TOOLS.reduce((map, tool) => { map[tool.name] = tool; return map; }, {});
+
+      /* =========================================================
+         3. DOM 与状态
+         ========================================================= */
+      const $ = (id) => document.getElementById(id);
+      const chatBox = $('chatBox');
+      const input = $('userInput');
+      const sendBtn = $('sendBtn');
+      const convList = $('convList');
+      const toolList = $('toolList');
+      const toolCount = $('toolCount');
+      const mcpChip = $('mcpChip');
+      const mcpChipText = $('mcpChipText');
+      const modelSelect = $('modelSelect');
+      const barTitle = $('barTitle');
+      const drawer = $('drawer');
+      const drawerScrim = $('drawerScrim');
+
+      let busy = false;
+      let state = loadState() || { conversations: [], activeId: null, provider: DEFAULT_PROVIDER, model: '' };
+
+      const providerSelect = $('providerSelect');
+      const deepseekKeyRow = $('deepseekKeyRow');
+      const deepseekKeyInput = $('deepseekKey');
+      const composerHint = $('composerHint');
+
+      function currentProvider() {
+        return PROVIDERS.find(function (provider) { return provider.id === state.provider; }) || PROVIDERS[0];
+      }
+
+      function loadDeepSeekKey() {
+        try { return localStorage.getItem(DEEPSEEK_KEY_STORAGE) || ''; } catch (error) { return ''; }
+      }
+
+      function saveDeepSeekKey(value) {
+        try {
+          if (value) localStorage.setItem(DEEPSEEK_KEY_STORAGE, value);
+          else localStorage.removeItem(DEEPSEEK_KEY_STORAGE);
+        } catch (error) { /* 忽略配额/隐私模式错误 */ }
+      }
+
+      function fillModelOptions() {
+        const provider = currentProvider();
+        if (!provider.models.includes(state.model)) state.model = provider.defaultModel;
+        modelSelect.innerHTML = '';
+        provider.models.forEach(function (model) {
+          const option = document.createElement('option');
+          option.value = model;
+          option.textContent = MODEL_LABELS[model] || model;
+          modelSelect.appendChild(option);
+        });
+        modelSelect.value = state.model;
+      }
+
+      function updateComposerHint() {
+        if (busy) return;
+        if (state.provider === 'deepseek') {
+          composerHint.textContent = loadDeepSeekKey()
+            ? 'Key 只保存在本机，经 /chat 转发'
+            : '请填写 DeepSeek API Key（只保存在本机）';
+        } else {
+          composerHint.textContent = '会话自动保存在本地浏览器';
+        }
+      }
+
+      function syncProviderUi() {
+        if (!PROVIDERS.some(function (provider) { return provider.id === state.provider; })) {
+          state.provider = DEFAULT_PROVIDER;
+        }
+        providerSelect.value = state.provider;
+        deepseekKeyRow.hidden = state.provider !== 'deepseek';
+        fillModelOptions();
+        updateComposerHint();
+      }
+
+      PROVIDERS.forEach(function (provider) {
+        const option = document.createElement('option');
+        option.value = provider.id;
+        option.textContent = provider.label;
+        providerSelect.appendChild(option);
+      });
+
+      deepseekKeyInput.value = loadDeepSeekKey();
+      syncProviderUi();
+
+      function makeId() {
+        return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      }
+
+      function createConversation() {
+        return { id: makeId(), title: '新对话', createdAt: Date.now(), updatedAt: Date.now(), contents: [] };
+      }
+
+      function activeConversation() {
+        return state.conversations.find((conv) => conv.id === state.activeId) || null;
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return null;
+          const data = JSON.parse(raw);
+          if (!data || !Array.isArray(data.conversations)) return null;
+          return data;
+        } catch (error) {
+          return null;
+        }
+      }
+
+      function persist() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (error) { /* 忽略配额错误 */ }
+      }
+
+      function ensureConversation() {
+        let conv = activeConversation();
+        if (!conv) {
+          conv = createConversation();
+          state.conversations.unshift(conv);
+          state.activeId = conv.id;
+        }
+        return conv;
+      }
+
+      /* =========================================================
+         4. 渲染
+         ========================================================= */
+      function renderConversations() {
+        convList.innerHTML = '';
+        if (!state.conversations.length) {
+          const empty = document.createElement('p');
+          empty.className = 'tool-panel__note md-body-small';
+          empty.style.padding = '8px 12px';
+          empty.textContent = '还没有对话，点右上角新建。';
+          convList.appendChild(empty);
+          return;
+        }
+
+        state.conversations.forEach(function (conv) {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'conv-item' + (conv.id === state.activeId ? ' conv-item--active' : '');
+          item.setAttribute('role', 'listitem');
+
+          const title = document.createElement('span');
+          title.className = 'conv-item__title';
+          title.textContent = conv.title || '新对话';
+
+          const del = document.createElement('span');
+          del.className = 'conv-item__delete';
+          del.setAttribute('role', 'button');
+          del.setAttribute('aria-label', '删除对话');
+          del.title = '删除';
+          del.innerHTML = '<span class="material-symbols-rounded">delete</span>';
+          del.addEventListener('click', function (event) {
+            event.stopPropagation();
+            removeConversation(conv.id);
+          });
+
+          item.appendChild(title);
+          item.appendChild(del);
+          item.addEventListener('click', function () {
+            state.activeId = conv.id;
+            persist();
+            renderConversations();
+            renderMessages();
+            if (window.matchMedia('(max-width: 860px)').matches) closeDrawer();
+          });
+
+          convList.appendChild(item);
+        });
+      }
+
+      function renderToolPanel() {
+        toolCount.textContent = TOOLS.length + ' 个';
+        toolList.innerHTML = '';
+
+        TOOLS.forEach(function (tool) {
+          const row = document.createElement('div');
+          row.className = 'tool-row';
+
+          const top = document.createElement('div');
+          top.className = 'tool-row__top';
+
+          const name = document.createElement('code');
+          name.className = 'tool-row__name';
+          name.textContent = tool.name;
+
+          const chip = document.createElement('span');
+          chip.className = 'tool-row__state' + (tool.registered ? ' tool-row__state--ok' : '');
+          chip.textContent = tool.registerError ? '注册失败' : (tool.registered ? '已注册' : (isSupportedWebMCP ? '待注册' : '站内可用'));
+
+          const desc = document.createElement('div');
+          desc.className = 'tool-row__desc';
+          desc.textContent = tool.description;
+
+          top.appendChild(name);
+          top.appendChild(chip);
+          row.appendChild(top);
+          row.appendChild(desc);
+          toolList.appendChild(row);
+        });
+      }
+
+      function setChip(text, kind) {
+        mcpChipText.textContent = text;
+        mcpChip.classList.toggle('status-chip--ok', kind === 'ok');
+        mcpChip.title = text;
+      }
+
+      function scrollToBottom() {
+        chatBox.scrollTo({ top: chatBox.scrollHeight, behavior: 'smooth' });
+      }
+
+      function addBubble(text, modifier) {
+        const node = document.createElement('div');
+        node.className = 'msg msg--' + modifier;
+        node.textContent = text || '';
+        chatBox.appendChild(node);
+        scrollToBottom();
+        return node;
+      }
+
+      function addTyping() {
+        const node = document.createElement('div');
+        node.className = 'msg msg--ai msg--typing';
+        node.setAttribute('aria-label', '正在思考');
+        node.innerHTML = '<i></i><i></i><i></i>';
+        chatBox.appendChild(node);
+        scrollToBottom();
+        return node;
+      }
+
+      function addToolCall(name, args) {
+        const node = document.createElement('div');
+        node.className = 'msg msg--tool';
+        const head = document.createElement('span');
+        head.className = 'tool-call__name';
+        head.textContent = '工具调用 · ' + name;
+        node.appendChild(head);
+        const body = document.createElement('span');
+        body.className = 'tool-call__args';
+        let preview = '';
+        try { preview = JSON.stringify(args); } catch (error) { preview = String(args); }
+        body.textContent = preview.length > 140 ? preview.slice(0, 140) + '…' : preview;
+        node.appendChild(body);
+        chatBox.appendChild(node);
+        scrollToBottom();
+        return node;
+      }
+
+      function addToolResult(name, result) {
+        const node = document.createElement('div');
+        node.className = 'msg msg--tool';
+        let preview = '';
+        try { preview = JSON.stringify(result); } catch (error) { preview = String(result); }
+        node.textContent = '↳ ' + name + ' → ' + (preview.length > 160 ? preview.slice(0, 160) + '…' : preview);
+        chatBox.appendChild(node);
+        scrollToBottom();
+        return node;
+      }
+
+      function renderMessages() {
+        chatBox.innerHTML = '';
+        const conv = activeConversation();
+
+        if (!conv || !conv.contents.length) {
+          addBubble(
+            '你好，我是站内助手：对话有上下文、会自动保存在本机，并且能调用内置工具（翻译、链接检索、当前时间、记事、读取对话列表）。\n' +
+            '接口可选 Gemini（服务端密钥）或 DeepSeek（填写你自己的 Key）。如果浏览器启用了 WebMCP，这些工具也会通过 document.modelContext 注册给页面里的智能体。',
+            'ai'
+          );
+          barTitle.textContent = conv ? (conv.title || '新对话') : 'WebMCP 助手';
+          return;
+        }
+
+        conv.contents.forEach(function (content) {
+          (content.parts || []).forEach(function (part) {
+            if (part && typeof part.text === 'string' && part.text) {
+              addBubble(part.text, content.role === 'user' ? 'user' : 'ai');
+            } else if (part && part.functionCall) {
+              addToolCall(part.functionCall.name, part.functionCall.args || {});
+            }
+          });
+        });
+
+        barTitle.textContent = conv.title || '新对话';
+        scrollToBottom();
+      }
+
+      /* =========================================================
+         5. 会话操作
+         ========================================================= */
+      function removeConversation(id) {
+        const index = state.conversations.findIndex((conv) => conv.id === id);
+        if (index < 0) return;
+        state.conversations.splice(index, 1);
+        if (state.activeId === id) {
+          state.activeId = state.conversations.length ? state.conversations[0].id : null;
+        }
+        persist();
+        renderConversations();
+        renderMessages();
+      }
+
+      function newConversation() {
+        const current = activeConversation();
+        if (current && !current.contents.length) {
+          state.activeId = current.id;
+        } else {
+          const conv = createConversation();
+          state.conversations.unshift(conv);
+          state.activeId = conv.id;
+        }
+        persist();
+        renderConversations();
+        renderMessages();
+        input.focus();
+      }
+
+      /* =========================================================
+         6. 调用模型（含工具循环）
+         ========================================================= */
+      function toolDeclarations() {
+        return [{
+          functionDeclarations: TOOLS.map(function (tool) {
+            return { name: tool.name, description: tool.description, parameters: tool.inputSchema };
+          })
+        }];
+      }
+
+      async function postChat(contents) {
+        const response = await fetch(CHAT_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: state.provider,
+            model: modelSelect.value,
+            contents: contents,
+            tools: toolDeclarations(),
+            systemInstruction: SYSTEM_INSTRUCTION,
+            apiKey: state.provider === 'deepseek' ? loadDeepSeekKey() : undefined
+          })
+        });
+
+        const data = await response.json().catch(function () { return {}; });
+        if (!response.ok) {
+          throw new Error('HTTP ' + response.status + (data.error ? ' · ' + data.error : '') +
+            (data.detail ? '（' + data.detail + '）' : ''));
+        }
+        return data;
+      }
+
+      async function runTool(name, args) {
+        const tool = TOOL_MAP[name];
+        if (!tool) return { error: '未注册的工具：' + name };
+        try {
+          return await tool.execute(args || {});
+        } catch (error) {
+          return { error: String(error && error.message || error) };
+        }
+      }
+
+      async function sendMessage() {
+        const text = input.value.trim();
+        if (!text || busy) return;
+
+        if (state.provider === 'deepseek' && !loadDeepSeekKey()) {
+          addBubble('❌ 请先在输入框下方填写 DeepSeek API Key（只保存在本机，不会上传到服务器）。', 'error');
+          deepseekKeyInput.focus();
+          return;
+        }
+
+        const conv = ensureConversation();
+        conv.contents.push({ role: 'user', parts: [{ text: text }] });
+        if (!conv.title || conv.title === '新对话') {
+          conv.title = text.length > 18 ? text.slice(0, 18) + '…' : text;
+        }
+        conv.updatedAt = Date.now();
+
+        input.value = '';
+        autoGrow();
+        setBusy(true);
+        addBubble(text, 'user');
+        persist();
+        renderConversations();
+        barTitle.textContent = conv.title;
+
+        const typing = addTyping();
+
+        try {
+          for (let step = 0; step < MAX_STEPS; step++) {
+            const result = await postChat(conv.contents);
+            const calls = Array.isArray(result.functionCalls) ? result.functionCalls : [];
+
+            if (calls.length) {
+              typing.remove();
+              conv.contents.push({
+                role: 'model',
+                parts: calls.map(function (call) { return { functionCall: { name: call.name, args: call.args || {} } }; })
+              });
+
+              const responseParts = [];
+              for (const call of calls) {
+                addToolCall(call.name, call.args || {});
+                const toolResult = await runTool(call.name, call.args);
+                addToolResult(call.name, toolResult);
+                responseParts.push({
+                  functionResponse: {
+                    name: call.name,
+                    response: { result: typeof toolResult === 'string' ? toolResult : JSON.stringify(toolResult) }
+                  }
+                });
+              }
+              conv.contents.push({ role: 'user', parts: responseParts });
+              conv.updatedAt = Date.now();
+              persist();
+              continue;
+            }
+
+            typing.remove();
+            if (result.text) {
+              conv.contents.push({ role: 'model', parts: [{ text: result.text }] });
+              addBubble(result.text, 'ai');
+            } else {
+              addBubble('（模型没有返回文本，可能是工具调用被中断）', 'note');
+            }
+            conv.updatedAt = Date.now();
+            persist();
+            break;
+          }
+        } catch (error) {
+          typing.remove();
+          addBubble('❌ ' + (error && error.message ? error.message : '请求失败') +
+            '\n（本地 file:// 预览无法访问 /chat，需部署到 Cloudflare Pages 后使用）', 'error');
+        } finally {
+          setBusy(false);
+          persist();
+        }
+      }
+
+      function setBusy(next) {
+        busy = next;
+        sendBtn.disabled = next;
+        input.disabled = next;
+        chatBox.setAttribute('aria-busy', next ? 'true' : 'false');
+        updateComposerHint();
+        if (!next) input.focus();
+      }
+
+      function autoGrow() {
+        input.style.height = 'auto';
+        input.style.height = Math.min(input.scrollHeight, 160) + 'px';
+      }
+
+      /* =========================================================
+         7. WebMCP：把内置工具注册给浏览器智能体
+         ========================================================= */
+      async function registerWebMCP(modelContext) {
+        const mc = modelContext;
+        if (!mc) {
+          setChip('浏览器未启用 WebMCP', 'warn');
+          renderToolPanel();
+          return [];
+        }
+
+        const registered = [];
+
+        for (const tool of TOOLS) {
+          try {
+            if (typeof mc.registerTool === 'function') {
+              await mc.registerTool({
+                name: tool.name,
+                description: tool.description,
+                inputSchema: tool.inputSchema,
+                execute: async function (input) {
+                  return JSON.stringify(await tool.execute(input || {}));
+                }
+              });
+              tool.registered = true;
+              registered.push(tool.name);
+            }
+          } catch (error) {
+            tool.registerError = String(error && error.message || error);
+          }
+        }
+
+        // 兼容旧版 provideContext 批量注册
+        if (!registered.length && typeof mc.provideContext === 'function') {
+          try {
+            await mc.provideContext({
+              tools: TOOLS.map(function (tool) {
+                return {
+                  name: tool.name,
+                  description: tool.description,
+                  inputSchema: tool.inputSchema,
+                  execute: async function (input) {
+                    return JSON.stringify(await tool.execute(input || {}));
+                  }
+                };
+              })
+            });
+            TOOLS.forEach(function (tool) {
+              tool.registered = true;
+              registered.push(tool.name);
+            });
+          } catch (error) {
+            TOOLS.forEach(function (tool) { tool.registerError = String(error && error.message || error); });
+          }
+        }
+
+        renderToolPanel();
+
+        if (registered.length) {
+          setChip('WebMCP 已注册 ' + registered.length + ' 个工具', 'ok');
+          $('toolNote').textContent = '已通过 document.modelContext 注册：' + registered.join('、') + '。页面内的智能体可直接调用。';
+        } else {
+          setChip('WebMCP 注册失败', 'warn');
+        }
+
+        return registered;
+      }
+
+      /* =========================================================
+         8. 主题 / 抽屉 / 输入事件
+         ========================================================= */
+      (function initTheme() {
+        const root = document.documentElement;
+        const toggle = $('theme-toggle');
+        const toggleIcon = $('theme-toggle-icon');
+        const metaThemeColor = $('meta-theme-color');
+        const THEME_COLOR = { light: '#006495', dark: '#00344f' };
+
+        function applyTheme(theme) {
+          const isDark = theme === 'dark';
+          root.setAttribute('data-theme', isDark ? 'dark' : 'light');
+          if (toggleIcon) toggleIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
+          if (toggle) {
+            const label = isDark ? '切换到浅色模式' : '切换到深色模式';
+            toggle.setAttribute('aria-label', label);
+            toggle.title = label;
+          }
+          if (metaThemeColor) metaThemeColor.setAttribute('content', isDark ? THEME_COLOR.dark : THEME_COLOR.light);
+          try { localStorage.setItem('theme', isDark ? 'dark' : 'light'); } catch (error) { /* 忽略 */ }
+        }
+
+        let saved = null;
+        try { saved = localStorage.getItem('theme'); } catch (error) { /* 忽略 */ }
+        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+        applyTheme(saved || (prefersDark ? 'dark' : 'light'));
+        toggle.addEventListener('click', function () {
+          applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+        });
+      })();
+
+      function openDrawer() {
+        drawer.classList.add('is-open');
+        drawerScrim.hidden = false;
+      }
+
+      function closeDrawer() {
+        drawer.classList.remove('is-open');
+        drawerScrim.hidden = true;
+      }
+
+      $('drawerToggle').addEventListener('click', openDrawer);
+      drawerScrim.addEventListener('click', closeDrawer);
+      $('newChatBtn').addEventListener('click', function () {
+        newConversation();
+        if (window.matchMedia('(max-width: 860px)').matches) closeDrawer();
+      });
+
+      modelSelect.addEventListener('change', function () {
+        state.model = modelSelect.value;
+        persist();
+      });
+
+      providerSelect.addEventListener('change', function () {
+        state.provider = providerSelect.value;
+        state.model = currentProvider().defaultModel;
+        persist();
+        syncProviderUi();
+        if (state.provider === 'deepseek') deepseekKeyInput.focus();
+      });
+
+      deepseekKeyInput.addEventListener('input', function () {
+        saveDeepSeekKey(deepseekKeyInput.value.trim());
+        updateComposerHint();
+      });
+
+      sendBtn.addEventListener('click', sendMessage);
+      input.addEventListener('input', autoGrow);
+      input.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          sendMessage();
+        }
+      });
+
+      /* =========================================================
+         9. 启动
+         ========================================================= */
+      registerWebMCP(isSupportedWebMCP ? document.modelContext : null);
+
+      renderConversations();
+      renderMessages();
+      renderToolPanel();
+      autoGrow();
+
+      if (!activeConversation()) newConversation();
+
+      // 供调试/自动化测试：验证工具定义与注册行为
+      window.__webmcpDemo = {
+        tools: TOOLS,
+        isSupportedWebMCP: function () { return isSupportedWebMCP; },
+        register: registerWebMCP,
+        runTool: runTool,
+        state: function () { return state; },
+        send: sendMessage,
+        provider: function () { return state.provider; },
+        setProvider: function (id) { state.provider = id; persist(); syncProviderUi(); },
+        deepseekKey: function () { return loadDeepSeekKey(); },
+        setDeepseekKey: function (key) { saveDeepSeekKey(key); deepseekKeyInput.value = key; updateComposerHint(); }
+      };
+    })();
+  </script>
+
+</body>
+</html>

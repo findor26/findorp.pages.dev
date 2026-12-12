@@ -24,6 +24,22 @@ const ANTHROPIC_VERSION = '2023-06-01';
 const MAX_CONTENTS = 80;
 const MAX_NAME = 64;
 const MAX_TOKENS = 2048;
+const THINKING_MAX_TOKENS = 4096;
+
+/* 思考强度：none / low / high / max —— 与 DeepSeek 的 reasoning.effort 对齐 */
+const EFFORTS = ['none', 'low', 'high', 'max'];
+const GEMINI_THINKING_BUDGETS = { none: 0, low: 1024, high: 8192, max: 24576 };
+
+function normalizeEffort(value) {
+  const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!raw) return 'none';
+  if (raw === 'off' || raw === 'disabled' || raw === 'false') return 'none';
+  if (raw === 'minimal') return 'low';
+  if (raw === 'medium') return 'high';
+  if (raw === 'xhigh' || raw === 'ultra') return 'max';
+  return EFFORTS.includes(raw) ? raw : 'none';
+}
+
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -164,10 +180,23 @@ async function callGemini(body, contents, declarations, env) {
     return fail('不支持的模型', 'INVALID_MODEL', 400, { allowedModels: GEMINI_MODELS });
   }
 
+  const effort = normalizeEffort(body.reasoningEffort);
+  const thinkingBudget = GEMINI_THINKING_BUDGETS[effort];
+
+  const generationConfig = {
+    temperature: 0.7,
+    maxOutputTokens: effort === 'none' ? MAX_TOKENS : THINKING_MAX_TOKENS
+  };
+
+  /* 只有开启思考才带 thinkingConfig，避免 lite 模型因为不支持该字段报错 */
+  if (effort !== 'none') {
+    generationConfig.thinkingConfig = { thinkingBudget, includeThoughts: true };
+  }
+
   const payload = {
     /* raw 只给 DeepSeek 用，Gemini 不认识这个字段 */
     contents: contents.map((item) => ({ role: item.role, parts: item.parts })),
-    generationConfig: { temperature: 0.7, maxOutputTokens: MAX_TOKENS }
+    generationConfig
   };
 
   if (typeof body.systemInstruction === 'string' && body.systemInstruction.trim()) {
@@ -202,7 +231,12 @@ async function callGemini(body, contents, declarations, env) {
   const candidate = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
   const parts = candidate && candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
 
-  const text = parts.filter((part) => part && typeof part.text === 'string').map((part) => part.text).join('');
+  const text = parts.filter((part) => part && typeof part.text === 'string' && part.thought !== true).map((part) => part.text).join('');
+  const thinking = parts
+    .filter((part) => part && part.thought === true && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('\n')
+    .trim();
   const functionCalls = parts
     .filter((part) => part && part.functionCall && typeof part.functionCall.name === 'string')
     .map((part) => ({ name: part.functionCall.name, args: part.functionCall.args || {} }));
@@ -210,6 +244,7 @@ async function callGemini(body, contents, declarations, env) {
   return json({
     provider: 'gemini',
     text,
+    thinking,
     functionCalls,
     modelVersion: data && data.modelVersion ? String(data.modelVersion).replace('models/', '') : '',
     finishReason: candidate && candidate.finishReason ? candidate.finishReason : '',
@@ -309,11 +344,21 @@ async function callDeepSeek(body, contents, declarations) {
   const messages = toAnthropicMessages(contents);
   if (!messages.length) return fail('contents 不能为空', 'NO_CONTENT', 400);
 
-  const payload = { model, max_tokens: MAX_TOKENS, messages };
+  const effort = normalizeEffort(body.reasoningEffort);
+  const withThinking = effort !== 'none';
 
-  /* 站内助手不需要思维链：Anthropic 格式用 reasoning.effort = none 关掉，
-     避免每轮都要把 thinking 块原样回传（deepseek-flash 默认开启思考模式） */
-  payload.reasoning = { effort: 'none' };
+  const payload = {
+    model,
+    max_tokens: withThinking ? THINKING_MAX_TOKENS : MAX_TOKENS,
+    messages
+  };
+
+  /* Anthropic 格式用 reasoning.effort 控制思考：none 关闭，low/high/max 越大越想
+     （deepseek-flash 默认开启思考模式；开启时每轮的 thinking 都必须原样回传） */
+  payload.reasoning = { effort };
+
+  /* DeepSeek 扩展字段：请求体带 title: { enabled: true } 且成功生成时，响应里才会返回会话标题 */
+  payload.title = { enabled: true };
 
   if (typeof body.systemInstruction === 'string' && body.systemInstruction.trim()) {
     payload.system = body.systemInstruction.trim().slice(0, 20000);
@@ -359,6 +404,12 @@ async function callDeepSeek(body, contents, declarations) {
     .map((block) => block.text)
     .join('');
 
+  const thinking = blocks
+    .filter((block) => block && (block.type === 'thinking' || block.type === 'redacted_thinking'))
+    .map((block) => (typeof block.thinking === 'string' ? block.thinking : ''))
+    .join('\n')
+    .trim();
+
   const functionCalls = blocks
     .filter((block) => block && block.type === 'tool_use' && typeof block.name === 'string')
     .map((block) => ({ name: block.name, args: block.input && typeof block.input === 'object' ? block.input : {} }));
@@ -366,6 +417,9 @@ async function callDeepSeek(body, contents, declarations) {
   return json({
     provider: 'deepseek',
     text,
+    thinking,
+    /* 请求了 title.enabled 才可能出现的会话标题；未生成时为空字符串 */
+    title: data && typeof data.title === 'string' ? data.title.trim() : '',
     functionCalls,
     modelVersion: data && data.model ? String(data.model) : '',
     finishReason: data && data.stop_reason ? data.stop_reason : '',

@@ -91,6 +91,13 @@
             <span class="material-symbols-rounded field-select__icon" aria-hidden="true">arrow_drop_down</span>
           </span>
         </div>
+        <div class="control-group" id="effortGroup" hidden>
+          <span class="control-group__label md-label-medium">思考</span>
+          <span class="field-select">
+            <select class="md-select" id="effortSelect" aria-label="思考强度"></select>
+            <span class="material-symbols-rounded field-select__icon" aria-hidden="true">arrow_drop_down</span>
+          </span>
+        </div>
         <span class="composer__hint md-body-small" id="composerHint">会话自动保存在本地浏览器</span>
       </div>
       <div class="composer__meta composer__meta--key" id="deepseekKeyRow" hidden>
@@ -147,6 +154,15 @@
         'deepseek-flash': 'DeepSeek Flash'
       };
       const DEFAULT_PROVIDER = 'gemini';
+      // 思考强度：DeepSeek 用 reasoning.effort（none 关闭，其余越大 Thinking 越久）
+      const EFFORTS = [
+        { id: 'none', label: '关闭' },
+        { id: 'low', label: '低' },
+        { id: 'high', label: '高' },
+        { id: 'max', label: '最高' }
+      ];
+      const DEFAULT_EFFORT = 'high';
+      const EFFORT_STORAGE = 'webmcp_reasoning_effort';
       const DEEPSEEK_KEY_STORAGE = 'webmcp_deepseek_key';
       const LANGUAGES = { ZH: '中文', EN: '英文', RU: '俄语', JA: '日语', DE: '德语', FR: '法语' };
       const STORAGE_KEY = 'webmcp_assistant_v1';
@@ -324,6 +340,8 @@
       const deepseekKeyRow = $('deepseekKeyRow');
       const deepseekKeyInput = $('deepseekKey');
       const composerHint = $('composerHint');
+      const effortSelect = $('effortSelect');
+      const effortGroup = $('effortGroup');
 
       function currentProvider() {
         return PROVIDERS.find(function (provider) { return provider.id === state.provider; }) || PROVIDERS[0];
@@ -338,6 +356,22 @@
           if (value) localStorage.setItem(DEEPSEEK_KEY_STORAGE, value);
           else localStorage.removeItem(DEEPSEEK_KEY_STORAGE);
         } catch (error) { /* 忽略配额/隐私模式错误 */ }
+      }
+
+      function loadEffort() {
+        let value = '';
+        try { value = localStorage.getItem(EFFORT_STORAGE) || ''; } catch (error) { value = ''; }
+        return EFFORTS.some(function (effort) { return effort.id === value; }) ? value : DEFAULT_EFFORT;
+      }
+
+      function saveEffort(value) {
+        try { localStorage.setItem(EFFORT_STORAGE, value); } catch (error) { /* 忽略 */ }
+      }
+
+      /* DeepSeek 响应里的会话标题（title 字段）；没有就统一用「新对话」 */
+      function normalizeTitle(value) {
+        const text = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+        return text.length > 24 ? text.slice(0, 24) + '…' : text;
       }
 
       function fillModelOptions() {
@@ -370,6 +404,7 @@
         }
         providerSelect.value = state.provider;
         deepseekKeyRow.hidden = state.provider !== 'deepseek';
+        effortGroup.hidden = state.provider !== 'deepseek';
         fillModelOptions();
         updateComposerHint();
       }
@@ -382,6 +417,15 @@
       });
 
       deepseekKeyInput.value = loadDeepSeekKey();
+
+      EFFORTS.forEach(function (effort) {
+        const option = document.createElement('option');
+        option.value = effort.id;
+        option.textContent = effort.label;
+        effortSelect.appendChild(option);
+      });
+      effortSelect.value = loadEffort();
+
       syncProviderUi();
 
       function makeId() {
@@ -527,10 +571,130 @@
         chatBox.scrollTo({ top: chatBox.scrollHeight, behavior: 'smooth' });
       }
 
+      /* ---------- 轻量 Markdown 渲染：先转义再生成白名单标签 ---------- */
+      function escapeHtml(value) {
+        return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+        });
+      }
+
+      function inlineMarkdown(raw) {
+        let out = escapeHtml(raw);
+        const codes = [];
+        out = out.replace(/`([^`\n]+)`/g, function (_, code) {
+          codes.push(code);
+          return '\u0000' + (codes.length - 1) + '\u0000';
+        });
+        out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, function (_, label, url) {
+          return '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+        });
+        out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+        out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+        out = out.replace(/\u0000(\d+)\u0000/g, function (_, index) {
+          return '<code>' + escapeHtml(codes[Number(index)]) + '</code>';
+        });
+        return out;
+      }
+
+      function renderMarkdown(source) {
+        const lines = String(source == null ? '' : source).replace(/\r\n?/g, '\n').split('\n');
+        const html = [];
+        let listType = '';
+        let paragraph = [];
+        let inCode = false;
+        let codeLines = [];
+
+        const flushParagraph = function () {
+          if (!paragraph.length) return;
+          html.push('<p>' + paragraph.map(inlineMarkdown).join('<br>') + '</p>');
+          paragraph = [];
+        };
+        const closeList = function () {
+          if (listType) { html.push('</' + listType + '>'); listType = ''; }
+        };
+
+        lines.forEach(function (line) {
+          if (/^\s*```/.test(line)) {
+            if (inCode) {
+              html.push('<pre><code>' + escapeHtml(codeLines.join('\n')) + '</code></pre>');
+              inCode = false;
+              codeLines = [];
+            } else {
+              flushParagraph();
+              closeList();
+              inCode = true;
+            }
+            return;
+          }
+          if (inCode) { codeLines.push(line); return; }
+
+          const heading = line.match(/^(#{1,6})\s+(.*)$/);
+          if (heading) {
+            flushParagraph();
+            closeList();
+            const level = heading[1].length;
+            html.push('<h' + level + '>' + inlineMarkdown(heading[2]) + '</h' + level + '>');
+            return;
+          }
+          if (/^\s*([-*_]){3,}\s*$/.test(line)) {
+            flushParagraph();
+            closeList();
+            html.push('<hr>');
+            return;
+          }
+          if (/^\s*>\s?/.test(line)) {
+            flushParagraph();
+            closeList();
+            html.push('<blockquote>' + inlineMarkdown(line.replace(/^\s*>\s?/, '')) + '</blockquote>');
+            return;
+          }
+          const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
+          if (bullet) {
+            flushParagraph();
+            if (listType !== 'ul') { closeList(); html.push('<ul>'); listType = 'ul'; }
+            html.push('<li>' + inlineMarkdown(bullet[1]) + '</li>');
+            return;
+          }
+          const ordered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+          if (ordered) {
+            flushParagraph();
+            if (listType !== 'ol') { closeList(); html.push('<ol>'); listType = 'ol'; }
+            html.push('<li>' + inlineMarkdown(ordered[1]) + '</li>');
+            return;
+          }
+          if (!line.trim()) { flushParagraph(); closeList(); return; }
+          paragraph.push(line);
+        });
+
+        if (inCode) html.push('<pre><code>' + escapeHtml(codeLines.join('\n')) + '</code></pre>');
+        flushParagraph();
+        closeList();
+        return html.join('');
+      }
+
       function addBubble(text, modifier) {
         const node = document.createElement('div');
         node.className = 'msg msg--' + modifier;
-        node.textContent = text || '';
+        if (modifier === 'ai') node.innerHTML = renderMarkdown(text || '');
+        else node.textContent = text || '';
+        chatBox.appendChild(node);
+        scrollToBottom();
+        return node;
+      }
+
+      function addThinking(text) {
+        const trimmed = String(text || '').trim();
+        if (!trimmed) return null;
+        const node = document.createElement('details');
+        node.className = 'msg msg--thinking';
+        const summary = document.createElement('summary');
+        summary.textContent = '思考过程 · ' + trimmed.length + ' 字';
+        node.appendChild(summary);
+        const body = document.createElement('div');
+        body.className = 'thinking__body';
+        body.innerHTML = renderMarkdown(trimmed);
+        node.appendChild(body);
         chatBox.appendChild(node);
         scrollToBottom();
         return node;
@@ -654,6 +818,8 @@
             contents: contents,
             tools: toolDeclarations(),
             systemInstruction: SYSTEM_INSTRUCTION,
+            /* 只有 DeepSeek 支持思考强度；Gemini 固定关闭思考 */
+            reasoningEffort: state.provider === 'deepseek' ? loadEffort() : 'none',
             apiKey: state.provider === 'deepseek' ? loadDeepSeekKey() : undefined
           })
         });
@@ -701,7 +867,10 @@
 
         const conv = ensureConversation();
         conv.contents.push({ role: 'user', parts: [{ text: text }] });
-        if (!conv.title || conv.title === '新对话') {
+        if (state.provider === 'deepseek') {
+          // DeepSeek 模式标题由响应里的 title 决定；还没有就用「新对话」
+          if (!conv.title || conv.title === '新对话') conv.title = '新对话';
+        } else if (!conv.title || conv.title === '新对话') {
           conv.title = text.length > 18 ? text.slice(0, 18) + '…' : text;
         }
         conv.updatedAt = Date.now();
@@ -720,6 +889,7 @@
           for (let step = 0; step < MAX_STEPS; step++) {
             const result = await postChat(conv.contents);
             const calls = Array.isArray(result.functionCalls) ? result.functionCalls : [];
+            if (result.thinking) addThinking(result.thinking);
 
             if (calls.length) {
               typing.remove();
@@ -747,6 +917,11 @@
             }
 
             typing.remove();
+            if (state.provider === 'deepseek') {
+              conv.title = normalizeTitle(result.title) || '新对话';
+              barTitle.textContent = conv.title;
+              renderConversations();
+            }
             if (result.text) {
               conv.contents.push(attachRaw({ role: 'model', parts: [{ text: result.text }] }, result));
               addBubble(result.text, 'ai');
@@ -769,7 +944,7 @@
 
       function setBusy(next) {
         busy = next;
-        sendBtn.disabled = next;
+        sendBtn.disabled = next ? true : !input.value.trim();
         input.disabled = next;
         chatBox.setAttribute('aria-busy', next ? 'true' : 'false');
         updateComposerHint();
@@ -904,6 +1079,10 @@
         persist();
       });
 
+      effortSelect.addEventListener('change', function () {
+        saveEffort(effortSelect.value);
+      });
+
       providerSelect.addEventListener('change', function () {
         state.provider = providerSelect.value;
         state.model = currentProvider().defaultModel;
@@ -918,7 +1097,10 @@
       });
 
       sendBtn.addEventListener('click', sendMessage);
-      input.addEventListener('input', autoGrow);
+      input.addEventListener('input', function () {
+        autoGrow();
+        if (!busy) sendBtn.disabled = !input.value.trim();
+      });
       input.addEventListener('keydown', function (event) {
         if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
           event.preventDefault();

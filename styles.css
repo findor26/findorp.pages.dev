@@ -673,6 +673,118 @@ body.is-translator {
   border-radius: var(--md-sys-shape-corner-l) var(--md-sys-shape-corner-l) var(--md-sys-shape-corner-l) var(--md-sys-shape-corner-xs);
   background-color: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface);
+  white-space: normal;
+}
+
+/* Markdown 渲染结果（助手气泡与思考过程共用） */
+.msg--ai > :first-child,
+.thinking__body > :first-child {
+  margin-top: 0;
+}
+
+.msg--ai > :last-child,
+.thinking__body > :last-child {
+  margin-bottom: 0;
+}
+
+.msg--ai p,
+.thinking__body p {
+  margin: 0 0 8px;
+}
+
+.msg--ai h1,
+.msg--ai h2,
+.msg--ai h3,
+.thinking__body h1,
+.thinking__body h2,
+.thinking__body h3 {
+  margin: 12px 0 6px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.msg--ai ul,
+.msg--ai ol,
+.thinking__body ul,
+.thinking__body ol {
+  margin: 0 0 8px;
+  padding-left: 22px;
+}
+
+.msg--ai li + li,
+.thinking__body li + li {
+  margin-top: 2px;
+}
+
+.msg--ai code,
+.thinking__body code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: .92em;
+  background-color: var(--md-sys-color-surface-container-highest);
+}
+
+.msg--ai pre,
+.thinking__body pre {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: var(--md-sys-shape-corner-s);
+  overflow-x: auto;
+  background-color: var(--md-sys-color-surface-container-highest);
+}
+
+.msg--ai pre code,
+.thinking__body pre code {
+  padding: 0;
+  background: none;
+}
+
+.msg--ai blockquote,
+.thinking__body blockquote {
+  margin: 0 0 8px;
+  padding-left: 10px;
+  border-left: 3px solid var(--md-sys-color-outline-variant);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.msg--ai a,
+.thinking__body a {
+  color: var(--md-sys-color-primary);
+}
+
+.msg--ai hr {
+  margin: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+
+/* 思考过程：默认折叠的 details */
+.msg--thinking {
+  align-self: flex-start;
+  max-width: 86%;
+  padding: 3px 12px 6px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-m);
+  background-color: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: normal;
+}
+
+.msg--thinking summary {
+  padding: 6px 0;
+  font-size: 12px;
+  letter-spacing: .4px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.msg--thinking[open] summary {
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--md-sys-color-outline-variant);
 }
 
 .msg--user {

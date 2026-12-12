@@ -101,9 +101,10 @@ class OptimizedWatcher {
     }
 
     triggerAnimation(element) {
+        /* 只用缩放 + 透明度，避免硬编码颜色在 MD3 深浅主题下失配 */
         element.animate([
-            { transform: 'scale(1.05)', color: '#fff', textShadow: '0 0 10px #34c759' },
-            { transform: 'scale(1)', color: '#3fb950', textShadow: 'none' }
+            { transform: 'scale(1.06)', opacity: '0.55' },
+            { transform: 'scale(1)', opacity: '1' }
         ], { duration: 200, easing: 'ease-out' });
     }
 }
@@ -115,35 +116,62 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
-const themeToggle = document.getElementById('theme-toggle');
-const sunIcon = document.querySelector('.sun-icon');
-const moonIcon = document.querySelector('.moon-icon');
-const body = document.body;
+/* ---------------------------------------------------------------
+ * 主题切换（Material Design 3，纯手写样式）
+ * 主题由 <html data-theme="light|dark"> 驱动，
+ * 颜色、状态层与图标全部来自 index.html 中的 MD3 设计令牌。
+ * ------------------------------------------------------------- */
+(function initTheme() {
+    const root = document.documentElement;
+    const toggle = document.getElementById('theme-toggle');
+    const toggleIcon = document.getElementById('theme-toggle-icon');
+    const metaThemeColor = document.getElementById('meta-theme-color');
 
-// 检查本地存储
-const currentTheme = localStorage.getItem('theme') || 'light';
-applyTheme(currentTheme);
+    const THEME_COLOR = { light: '#006495', dark: '#00344f' };
 
-themeToggle.addEventListener('click', () => {
-    const newTheme = body.classList.contains('mdui-theme-light') ? 'dark' : 'light';
-    applyTheme(newTheme);
-});
+    function applyTheme(theme) {
+        const isDark = theme === 'dark';
 
-function applyTheme(theme) {
-    if (theme === 'dark') {
-        body.classList.replace('mdui-theme-light', 'mdui-theme-dark');
-        // 如果初始没有类名，则添加
-        if (!body.classList.contains('mdui-theme-dark')) body.classList.add('mdui-theme-dark');
-        
-        sunIcon.style.display = 'none';
-        moonIcon.style.display = 'block';
-        localStorage.setItem('theme', 'dark');
-    } else {
-        body.classList.replace('mdui-theme-dark', 'mdui-theme-light');
-        if (!body.classList.contains('mdui-theme-light')) body.classList.add('mdui-theme-light');
+        root.setAttribute('data-theme', isDark ? 'dark' : 'light');
 
-        sunIcon.style.display = 'block';
-        moonIcon.style.display = 'none';
-        localStorage.setItem('theme', 'light');
+        if (toggleIcon) toggleIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
+
+        if (toggle) {
+            const label = isDark ? '切换到浅色模式' : '切换到深色模式';
+            toggle.setAttribute('aria-label', label);
+            toggle.title = label;
+        }
+
+        if (metaThemeColor) {
+            metaThemeColor.setAttribute('content', isDark ? THEME_COLOR.dark : THEME_COLOR.light);
+        }
+
+        try { localStorage.setItem('theme', isDark ? 'dark' : 'light'); } catch (e) { /* 隐私模式下忽略 */ }
     }
-}
+
+    let saved = null;
+    try { saved = localStorage.getItem('theme'); } catch (e) { /* 忽略 */ }
+
+    const prefersDark = window.matchMedia
+        && window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+    applyTheme(saved || (prefersDark ? 'dark' : 'light'));
+
+    if (toggle) {
+        toggle.addEventListener('click', () => {
+            applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+        });
+    }
+
+    /* 跟随系统主题变化（用户未手动选择过时才跟随） */
+    if (window.matchMedia) {
+        const media = window.matchMedia('(prefers-color-scheme: dark)');
+        const handler = (e) => {
+            let chosen = null;
+            try { chosen = localStorage.getItem('theme'); } catch (err) { /* 忽略 */ }
+            if (!chosen || chosen === 'system') applyTheme(e.matches ? 'dark' : 'light');
+        };
+        if (media.addEventListener) media.addEventListener('change', handler);
+        else if (media.addListener) media.addListener(handler);
+    }
+})();

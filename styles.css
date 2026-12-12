@@ -1,0 +1,520 @@
+/* =========================================================
+   Material Design 3 —— 设计令牌（design tokens）
+   颜色角色 / 字体层级 / 形状 / 高度 / 状态层，全部手写
+   ========================================================= */
+:root {
+  color-scheme: light;
+
+  /* --- MD3 颜色角色（浅色） --- */
+  --md-sys-color-primary: #006495;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #cfe5ff;
+  --md-sys-color-on-primary-container: #001d31;
+  --md-sys-color-secondary: #4f616e;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #d2e5f5;
+  --md-sys-color-on-secondary-container: #0a1d29;
+  --md-sys-color-surface: #fbf8fd;
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: #f5f2f7;
+  --md-sys-color-surface-container: #efedf1;
+  --md-sys-color-surface-container-high: #e9e7ec;
+  --md-sys-color-surface-container-highest: #e4e1e6;
+  --md-sys-color-on-surface: #1b1b1f;
+  --md-sys-color-on-surface-variant: #43474e;
+  --md-sys-color-outline: #73777f;
+  --md-sys-color-outline-variant: #c3c7cf;
+  --md-sys-color-scrim: #000000;
+
+  /* --- MD3 状态层不透明度 --- */
+  --md-sys-state-hover-opacity: .08;
+  --md-sys-state-focus-opacity: .10;
+  --md-sys-state-pressed-opacity: .10;
+
+  /* --- MD3 高度（elevation level 1） --- */
+  --md-sys-elevation-1: 0 1px 2px rgba(0, 0, 0, .30), 0 1px 3px 1px rgba(0, 0, 0, .15);
+
+  /* --- MD3 形状 --- */
+  --md-sys-shape-corner-xs: 4px;
+  --md-sys-shape-corner-s: 8px;
+  --md-sys-shape-corner-m: 12px;
+  --md-sys-shape-corner-l: 16px;
+  --md-sys-shape-corner-xl: 28px;
+  --md-sys-shape-corner-full: 999px;
+
+  --page-max: 880px;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* --- MD3 颜色角色（深色） --- */
+  --md-sys-color-primary: #94ccff;
+  --md-sys-color-on-primary: #003354;
+  --md-sys-color-primary-container: #004b73;
+  --md-sys-color-on-primary-container: #cfe5ff;
+  --md-sys-color-secondary: #b6c9d8;
+  --md-sys-color-on-secondary: #20323e;
+  --md-sys-color-secondary-container: #374955;
+  --md-sys-color-on-secondary-container: #d2e5f5;
+  --md-sys-color-surface: #111318;
+  --md-sys-color-surface-container-lowest: #0c0e13;
+  --md-sys-color-surface-container-low: #191c20;
+  --md-sys-color-surface-container: #1d2024;
+  --md-sys-color-surface-container-high: #282a2f;
+  --md-sys-color-surface-container-highest: #33353a;
+  --md-sys-color-on-surface: #e2e2e9;
+  --md-sys-color-on-surface-variant: #c3c7cf;
+  --md-sys-color-outline: #8d9199;
+  --md-sys-color-outline-variant: #43474e;
+  --md-sys-color-scrim: #000000;
+
+  --md-sys-elevation-1: 0 1px 3px rgba(0, 0, 0, .55), 0 1px 3px 1px rgba(0, 0, 0, .35);
+}
+
+/* =========================================================
+   基础
+   ========================================================= */
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface);
+  font-family: Roboto, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color .3s ease, color .3s ease;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+  border-radius: var(--md-sys-shape-corner-xs);
+}
+
+/* MD3 图标字体 */
+.material-symbols-rounded {
+  font-family: "Material Symbols Rounded";
+  font-weight: normal;
+  font-style: normal;
+  font-size: 24px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+  -webkit-font-feature-settings: "liga";
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+/* =========================================================
+   MD3 字体层级（type scale）
+   ========================================================= */
+.md-display-small {
+  font-size: 36px;
+  line-height: 44px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.md-title-large {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.md-body-large {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+  letter-spacing: .5px;
+}
+
+.md-body-medium {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: .25px;
+}
+
+.md-label-large {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: .1px;
+}
+
+.md-label-medium {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: .5px;
+}
+
+.md-body-small {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  letter-spacing: .4px;
+}
+
+/* =========================================================
+   MD3 状态层：hover / focus / pressed 用叠加层实现
+   ========================================================= */
+.md-state-layer {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.md-state-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s cubic-bezier(.2, 0, 0, 1);
+}
+
+.md-state-layer:hover::after {
+  opacity: var(--md-sys-state-hover-opacity);
+}
+
+.md-state-layer:active::after {
+  opacity: var(--md-sys-state-pressed-opacity);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+  }
+}
+
+/* =========================================================
+   顶栏应用条（Top app bar，fixed）
+   ========================================================= */
+.top-app-bar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 64px;
+  padding: 0 8px 0 16px;
+  background-color: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+  transition: background-color .2s ease, box-shadow .2s ease;
+}
+
+.top-app-bar.is-scrolled {
+  background-color: var(--md-sys-color-surface-container-high);
+  box-shadow: var(--md-sys-elevation-1);
+}
+
+.top-app-bar__title {
+  flex: 1 1 auto;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 400;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-bar-spacer {
+  height: 64px;
+}
+
+/* 图标按钮（40dp，全圆角） */
+.md-icon-button {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-full);
+  background-color: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* =========================================================
+   页面容器
+   ========================================================= */
+.page {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: 8px 20px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* =========================================================
+   首屏
+   ========================================================= */
+.hero {
+  padding: 16px 4px 4px;
+}
+
+.hero__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.hero__title {
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+}
+
+.hero__subtitle {
+  margin: 8px 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* Assist chip（MD3 chip 家族） */
+.md-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-s);
+  background-color: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.md-chip .material-symbols-rounded {
+  font-size: 18px;
+}
+
+/* =========================================================
+   卡片（MD3 card：outlined / filled）
+   ========================================================= */
+.md-card {
+  border-radius: var(--md-sys-shape-corner-m);
+  overflow: hidden;
+}
+
+.md-card--outlined {
+  background-color: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.md-card--filled {
+  background-color: var(--md-sys-color-surface-container-highest);
+}
+
+.md-card__content {
+  padding: 24px;
+}
+
+.md-card__title {
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+}
+
+.md-card__content p {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 22px;
+  letter-spacing: .25px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.md-card__content p strong {
+  color: var(--md-sys-color-primary);
+  font-weight: 600;
+}
+
+.md-card__actions {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* =========================================================
+   按钮（MD3 tonal button）
+   ========================================================= */
+.md-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-full);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: .1px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.md-button .material-symbols-rounded {
+  font-size: 18px;
+}
+
+.md-button--tonal {
+  background-color: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+/* =========================================================
+   实时在线
+   ========================================================= */
+.eyebrow {
+  color: var(--md-sys-color-primary);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.online-value {
+  margin-top: 4px;
+  font-size: clamp(48px, 13vw, 76px);
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  color: var(--md-sys-color-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-row {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.stat {
+  padding: 14px 16px;
+  border-radius: var(--md-sys-shape-corner-m);
+  background-color: var(--md-sys-color-surface);
+}
+
+.stat__label {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.stat__value {
+  margin-top: 4px;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* =========================================================
+   列表（MD3 list / list item）
+   ========================================================= */
+.md-list {
+  margin: 8px -8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.md-list__item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 0 16px;
+  border-radius: var(--md-sys-shape-corner-m);
+  color: var(--md-sys-color-on-surface-variant);
+  text-decoration: none;
+  font-size: 16px;
+  line-height: 24px;
+  letter-spacing: .5px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.md-list__item .material-symbols-rounded {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.md-list__label {
+  flex: 1 1 auto;
+}
+
+.md-list__trailing {
+  font-size: 20px !important;
+  color: var(--md-sys-color-on-surface-variant);
+  opacity: .75;
+}
+
+/* =========================================================
+   页脚
+   ========================================================= */
+.footer {
+  margin-top: 8px;
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.footer__github {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--md-sys-shape-corner-full);
+  color: inherit;
+  text-decoration: none;
+}
+
+/* =========================================================
+   响应式
+   ========================================================= */
+@media (max-width: 600px) {
+  .page {
+    padding: 4px 12px 40px;
+  }
+
+  .md-card__content {
+    padding: 20px;
+  }
+
+  .md-display-small {
+    font-size: 30px;
+    line-height: 38px;
+  }
+}

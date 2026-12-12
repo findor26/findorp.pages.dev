@@ -409,7 +409,22 @@
       }
 
       function persist() {
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (error) { /* 忽略配额错误 */ }
+        try {
+          compactRaw();
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (error) { /* 忽略配额错误 */ }
+      }
+
+      /* thinking 块可能很大：单个对话超过约 300KB 时，从最旧的开始丢掉 raw */
+      function compactRaw() {
+        state.conversations.forEach(function (conv) {
+          if (!conv.contents.some(function (item) { return item.raw; })) return;
+          while (JSON.stringify(conv.contents).length > 300000) {
+            const target = conv.contents.find(function (item) { return item.raw; });
+            if (!target) break;
+            delete target.raw;
+          }
+        });
       }
 
       function ensureConversation() {
@@ -651,6 +666,19 @@
         return data;
       }
 
+      /* DeepSeek 思考模式要求把上游原始块（thinking / tool_use）原样回传 */
+      function rawBlocksOf(result) {
+        if (!result || state.provider !== 'deepseek') return null;
+        const blocks = Array.isArray(result.rawContent) ? result.rawContent : [];
+        return blocks.length ? blocks : null;
+      }
+
+      function attachRaw(turn, result) {
+        const raw = rawBlocksOf(result);
+        if (raw) turn.raw = raw;
+        return turn;
+      }
+
       async function runTool(name, args) {
         const tool = TOOL_MAP[name];
         if (!tool) return { error: '未注册的工具：' + name };
@@ -695,10 +723,10 @@
 
             if (calls.length) {
               typing.remove();
-              conv.contents.push({
+              conv.contents.push(attachRaw({
                 role: 'model',
                 parts: calls.map(function (call) { return { functionCall: { name: call.name, args: call.args || {} } }; })
-              });
+              }, result));
 
               const responseParts = [];
               for (const call of calls) {
@@ -720,7 +748,7 @@
 
             typing.remove();
             if (result.text) {
-              conv.contents.push({ role: 'model', parts: [{ text: result.text }] });
+              conv.contents.push(attachRaw({ role: 'model', parts: [{ text: result.text }] }, result));
               addBubble(result.text, 'ai');
             } else {
               addBubble('（模型没有返回文本，可能是工具调用被中断）', 'note');

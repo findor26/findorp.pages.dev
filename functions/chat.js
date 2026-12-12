@@ -49,6 +49,41 @@ function fail(error, code, status = 400, extra = {}) {
 
 /* ============================ 会话上下文归一化 ============================ */
 
+/* 只保留可以回传给 Anthropic 的块：thinking（含 signature）、text、tool_use */
+function sanitizeRawBlocks(input) {
+  if (!Array.isArray(input)) return [];
+
+  const blocks = [];
+  for (const block of input) {
+    if (!block || typeof block !== 'object') continue;
+
+    if (block.type === 'thinking' && typeof block.thinking === 'string') {
+      blocks.push({
+        type: 'thinking',
+        thinking: block.thinking.slice(0, 20000),
+        signature: typeof block.signature === 'string' ? block.signature : ''
+      });
+      continue;
+    }
+
+    if (block.type === 'text' && typeof block.text === 'string') {
+      blocks.push({ type: 'text', text: block.text.slice(0, 20000) });
+      continue;
+    }
+
+    if (block.type === 'tool_use' && typeof block.name === 'string' && block.name) {
+      blocks.push({
+        type: 'tool_use',
+        id: typeof block.id === 'string' ? block.id.slice(0, MAX_NAME) : '',
+        name: block.name.slice(0, MAX_NAME),
+        input: block.input && typeof block.input === 'object' ? block.input : {}
+      });
+    }
+  }
+
+  return blocks;
+}
+
 function normalizeContents(input) {
   if (!Array.isArray(input)) return [];
 
@@ -56,10 +91,13 @@ function normalizeContents(input) {
   for (const item of input) {
     if (!item || typeof item !== 'object') continue;
     if (item.role !== 'user' && item.role !== 'model') continue;
-    if (!Array.isArray(item.parts)) continue;
+
+    /* DeepSeek 思考模式要求原样回传上一轮的 thinking 块 */
+    const raw = item.role === 'model' ? sanitizeRawBlocks(item.raw) : [];
+    if (!Array.isArray(item.parts) && !raw.length) continue;
 
     const parts = [];
-    for (const part of item.parts) {
+    for (const part of Array.isArray(item.parts) ? item.parts : []) {
       if (!part || typeof part !== 'object') continue;
       if (typeof part.text === 'string') {
         if (part.text.length) parts.push({ text: part.text });
@@ -86,7 +124,10 @@ function normalizeContents(input) {
       }
     }
 
-    if (parts.length) contents.push({ role: item.role, parts });
+    if (!parts.length && !raw.length) continue;
+    const entry = { role: item.role, parts };
+    if (raw.length) entry.raw = raw;
+    contents.push(entry);
   }
 
   return contents.slice(-MAX_CONTENTS);
@@ -124,7 +165,8 @@ async function callGemini(body, contents, declarations, env) {
   }
 
   const payload = {
-    contents,
+    /* raw 只给 DeepSeek 用，Gemini 不认识这个字段 */
+    contents: contents.map((item) => ({ role: item.role, parts: item.parts })),
     generationConfig: { temperature: 0.7, maxOutputTokens: MAX_TOKENS }
   };
 
@@ -192,7 +234,16 @@ function toAnthropicMessages(contents) {
   };
 
   for (const content of contents) {
-    for (const part of content.parts) {
+    /* 有原始块（DeepSeek 的 thinking / tool_use）就整段原样回传，id 也沿用上游的 */
+    if (content.role === 'model' && Array.isArray(content.raw) && content.raw.length) {
+      for (const block of content.raw) {
+        push('assistant', block);
+        if (block.type === 'tool_use' && block.id) pendingToolIds.push(block.id);
+      }
+      continue;
+    }
+
+    for (const part of content.parts || []) {
       if (typeof part.text === 'string') {
         if (content.role === 'user') push('user', { type: 'text', text: part.text });
         else push('assistant', { type: 'text', text: part.text });
@@ -260,6 +311,10 @@ async function callDeepSeek(body, contents, declarations) {
 
   const payload = { model, max_tokens: MAX_TOKENS, messages };
 
+  /* 站内助手不需要思维链：Anthropic 格式用 reasoning.effort = none 关掉，
+     避免每轮都要把 thinking 块原样回传（deepseek-flash 默认开启思考模式） */
+  payload.reasoning = { effort: 'none' };
+
   if (typeof body.systemInstruction === 'string' && body.systemInstruction.trim()) {
     payload.system = body.systemInstruction.trim().slice(0, 20000);
   }
@@ -314,7 +369,9 @@ async function callDeepSeek(body, contents, declarations) {
     functionCalls,
     modelVersion: data && data.model ? String(data.model) : '',
     finishReason: data && data.stop_reason ? data.stop_reason : '',
-    usageMetadata: data && data.usage ? data.usage : null
+    usageMetadata: data && data.usage ? data.usage : null,
+    /* 原样块，客户端存起来下一轮回传（思考模式下必须） */
+    rawContent: sanitizeRawBlocks(blocks)
   });
 }
 

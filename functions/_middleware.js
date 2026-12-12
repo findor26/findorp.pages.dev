@@ -1,3 +1,5 @@
+import { handleCorsProxy } from './_lib/cors-proxy.js';
+
 export async function onRequest(context) {
     const { request, next } = context;
 
@@ -18,6 +20,14 @@ export async function onRequest(context) {
                 "Content-Type": "text/plain; charset=utf-8"
             }
         });
+    }
+
+    // Pages 的函数路由匹配不了含 `//` 的路径（/cors/https://host/p 会退回静态资源），
+    // 因此 /cors 请求在这里提前接管，再交给白名单代理实现。
+    const { pathname } = new URL(request.url);
+    if (pathname === '/cors' || pathname.startsWith('/cors/')) {
+        const rest = pathname.slice('/cors'.length).replace(/^\/+/, '');
+        return handleCorsProxy(request, { path: rest ? [rest] : [] }, 'middleware');
     }
 
     // 如果 IP 不在黑名单中，则继续处理请求
